@@ -165,3 +165,22 @@ def test_launch_rejects_unknown_agent_before_checkout(checkout, monkeypatch, cap
         c.invoke("--launch", "prism codex")
     assert "choose one of: claude, codex" in capsys.readouterr().err
     assert not c.worktree.exists()
+
+
+def test_launch_passes_args_after_double_dash(checkout, monkeypatch):
+    c = checkout
+    monkeypatch.setattr(prco, "agent_commands", lambda: ["codex"])
+    calls = []
+    monkeypatch.setattr(prco.os, "execvp", lambda file, argv: calls.append(argv))
+    monkeypatch.setattr(sys, "argv", [prco.__file__, "7", "-l", "codex", "--", "-m", "gpt-6", "--"])
+    prco.main()
+    assert calls == [["codex", "-m", "gpt-6", "--", "@PR_REVIEW.txt"]]
+
+
+def test_args_after_double_dash_need_launch(checkout, monkeypatch, capsys):
+    c = checkout
+    monkeypatch.setattr(sys, "argv", [prco.__file__, "7", "--", "-m", "gpt-6"])
+    with pytest.raises(SystemExit):
+        prco.main()
+    assert "they need --launch" in capsys.readouterr().err
+    assert not c.worktree.exists()

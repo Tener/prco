@@ -38,6 +38,7 @@ from. Without them the agent stops before reviewing and points here.
     prco -s, --suffix <PR>  # new <repo>-pr-<N>-<timestamp> next to an existing one
     prco -b, --branch <PR>  # local branch instead of a detached HEAD (pr-<N> for forks)
     prco -l, --launch AGENT <PR>  # then run the review, e.g. -l "prism codex"
+    prco -l AGENT <PR> -- ARGS    # ...passing ARGS to it, e.g. -l codex -- -m gpt-6
     prco -e, --edit-config  # open the config file
 
 The worktree is `<clone-parent>/<repo>-pr-<N>/`. prco also suggests `codex`

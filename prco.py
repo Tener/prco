@@ -389,8 +389,16 @@ def main():
                            "<repo>-pr-<N>, so an existing checkout is left alone")
     ap.add_argument("-l", "--launch", metavar="AGENT",
                     help="after checkout, run the review with AGENT, one of the "
-                         "suggested commands (e.g. \"claude\", \"prism codex\")")
-    args = ap.parse_args()
+                         "suggested commands (e.g. \"claude\", \"prism codex\"); "
+                         "arguments after `--` are passed to it, e.g. "
+                         "`-l codex -- -m gpt-6`")
+    # Everything after `--` belongs to the launched agent, not to prco.
+    argv = sys.argv[1:]
+    agent_args = []
+    if "--" in argv:
+        split = argv.index("--")
+        argv, agent_args = argv[:split], argv[split + 1:]
+    args = ap.parse_args(argv)
 
     cfg = config_path()
 
@@ -399,6 +407,9 @@ def main():
 
     if args.pr is None:
         ap.error("a PR number or URL is required (or use --edit-config)")
+
+    if agent_args and args.launch is None:
+        ap.error("arguments after `--` are for the agent; they need --launch")
 
     agents = agent_commands()
     launch = None
@@ -547,11 +558,11 @@ def main():
         print(f"cd {cyan(str(worktree))} && {agent} \"@PR_REVIEW.txt\"")
 
     if launch:
+        argv = [*shlex.split(launch), *agent_args, "@PR_REVIEW.txt"]
         print()
-        print(dim(f"Launching: {launch} \"@PR_REVIEW.txt\""))
+        print(dim(f"Launching: {shlex.join(argv)}"))
         sys.stdout.flush()
         os.chdir(worktree)
-        argv = [*shlex.split(launch), "@PR_REVIEW.txt"]
         os.execvp(argv[0], argv)
 
 
