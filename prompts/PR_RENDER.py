@@ -102,6 +102,11 @@ at the head commit; a snippet shown in an earlier finding renders as a
 link back to it, so pass the same from_file result to every finding
 that needs it. render_snippet output has no caption.
 
+A dir/file.ext:line or dir/file.ext:start-end reference anywhere in
+the report's text (prose, tables, traces, the finding location) links
+to those lines at the head commit when the file exists in the
+worktree; write references as paths relative to the worktree root.
+
 Each finding links to the properties it fails; the properties
 section after the findings links back from each property to the
 findings that fail it.
@@ -113,6 +118,7 @@ outcome and the table is where that split is made visible.
 """
 import html
 import json
+import os
 import re
 
 CSS_CLASS = "hl"
@@ -833,6 +839,9 @@ button.copyable.mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, mo
 .fails li { margin: 0 0 0.15rem; }
 .fails a, .props a, .index a { color: #6cb6ff; text-decoration: none; }
 .fails a:hover, .props a:hover, .index a:hover { text-decoration: underline; }
+/* file:line references in text, linked to the head commit. */
+a.ref { color: #6cb6ff; text-decoration: none; }
+a.ref:hover { text-decoration: underline; }
 
 /* User impact: a callout that reads apart from the severity palette. */
 .impact {
@@ -1046,6 +1055,50 @@ def _location_html(location: str, ctx) -> str:
     if url:
         text = f'<a href="{html.escape(url, quote=True)}" title="Open at head commit">{text}</a>'
     return f'<span class="location">{text}</span>'
+
+
+# A file:line or file:start-end reference in text: a relative path with at
+# least one directory and an extension, not part of a URL or longer path.
+_REF_RE = re.compile(
+    r"(?<![\w/.:-])((?:[\w.-]+/)+[\w.-]+\.[A-Za-z0-9]+):(\d+)(?:[-–](\d+))?(?![\w-])")
+# Elements whose text is never linked: links, listings, diagrams, controls.
+_NO_LINK_TAGS = ("a", "pre", "svg", "button", "script", "style", "title")
+
+
+def _link_refs(doc: str, ctx) -> str:
+    """Link file:line references in text to the file at the head commit.
+
+    Only paths that exist relative to the working directory (the
+    worktree root) are linked, so hostnames with ports and similar
+    shapes stay plain text."""
+    if not ctx["repo"]:
+        return doc
+
+    def link(m):
+        path, start, end = m.group(1), m.group(2), m.group(3)
+        if not os.path.isfile(path):
+            return m.group(0)
+        url = html.escape(_blob_url(ctx, path, start, end), quote=True)
+        return f'<a class="ref" href="{url}" title="Open at head commit">{m.group(0)}</a>'
+
+    out = []
+    skip = []  # stack of open no-link elements
+    for part in re.split(r"(<[^>]*>)", doc):
+        if part.startswith("<"):
+            tag = re.match(r"</?\s*([a-zA-Z0-9]+)", part)
+            name = tag.group(1).lower() if tag else ""
+            if name in _NO_LINK_TAGS and not part.endswith("/>"):
+                if part.startswith("</"):
+                    if skip and skip[-1] == name:
+                        skip.pop()
+                else:
+                    skip.append(name)
+            out.append(part)
+        elif skip:
+            out.append(part)
+        else:
+            out.append(_REF_RE.sub(link, part))
+    return "".join(out)
 
 
 def _html_to_md(fragment) -> str:
@@ -1361,6 +1414,8 @@ def render_report(meta: dict, findings: list, properties: list, priorities: str)
     else:
         body = '<h2 id="findings">Findings</h2><p><em>No findings.</em></p>'
     properties_html = _render_properties(properties, findings, priorities)
+    body = _link_refs(body, ctx)
+    properties_html = _link_refs(properties_html, ctx)
 
     pr = meta["pr"]
     return (

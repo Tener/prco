@@ -634,3 +634,38 @@ def test_meta_is_one_line_with_short_head():
     assert '<a href="https://github.com/o/r/pull/1">PR #1</a>' in meta
     assert 'title="0123456789abcdef0123">0123456789ab</span>' in meta
     assert "copy(&quot;0123456789abcdef0123&quot;, this)" in meta
+
+
+def test_file_line_refs_in_text_link_to_head_commit(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "a.go").write_text("package a\n")
+    blob = "https://github.com/o/r/blob/abc123/lib/a.go"
+    doc = _report(findings=[_finding(
+        description="<p>See <code>lib/a.go:475-511</code> and lib/a.go:7.</p>",
+        assumptions={"rows": [("x", "low", "Verified: lib/a.go:3–4")], "overall": ("low", "y")},
+        repro=render.render_trace(["call `lib/a.go:9`"]),
+    )])
+    assert f'<code><a class="ref" href="{blob}#L475-L511" title="Open at head commit">lib/a.go:475-511</a></code>' in doc
+    assert f'<a class="ref" href="{blob}#L7" title="Open at head commit">lib/a.go:7</a>.' in doc
+    assert f'href="{blob}#L3-L4"' in doc
+    assert f'href="{blob}#L9"' in doc
+    # The index's location column links too.
+    index = doc[doc.index('class="index"'):doc.index("</table>", doc.index('class="index"'))]
+    assert f'href="{blob}#L10"' in index
+
+
+def test_file_line_refs_left_alone_where_they_do_not_belong(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "a.go").write_text("package a\n")
+    doc = _report(findings=[_finding(
+        description="<p>host.windows.net:1433, lib/missing.go:5, https://x.io/lib/a.go:1, "
+                    '<a href="#z">lib/a.go:2</a></p>',
+        snippets=[render.render_snippet("// lib/a.go:3", first_line=1)],
+    )])
+    assert doc.count('class="ref"') == 1  # only the index location
+    assert '<a href="#z">lib/a.go:2</a>' in doc
+    # Without a GitHub PR URL nothing is linked.
+    doc = _report(meta={**_META, "url": "file:///x"}, findings=[_finding(description="<p>lib/a.go:7</p>")])
+    assert 'class="ref"' not in doc
