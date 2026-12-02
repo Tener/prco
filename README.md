@@ -71,11 +71,11 @@ default.
 
 ## The report
 
-`PR_REVIEW_REPORT.<model>.<ts>.html`: self-contained. An index of the
-findings opens it; each finding card leads with its user impact, the
-recommended action and the validation properties it fails, with the
-evidence (description, repro, threat-model assumptions, code) folded
-below. Medium and above also rate
-their assumptions. A validation properties section, linked both ways with
-the findings, closes the report. The filename suffix lets several agents
+`PR_REVIEW_REPORT.<model>.<ts>.html`: self-contained. A contents sidebar
+and a findings table open it; each finding card leads with its impact,
+suggested fix and the acceptance criteria it violates, with the evidence
+(root cause, steps to reproduce, preconditions, code) folded below.
+Medium and above also rate their preconditions' likelihood. An acceptance
+criteria section, linked both ways with the findings, and the testing
+priorities close the report. The filename suffix lets several agents
 review one worktree in parallel.

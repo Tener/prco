@@ -307,6 +307,8 @@ teardown = "git restore AGENTS.md"                      # optional: shell comman
 
 # Claude Code settings for agents launched in the worktree: read access to the
 # Go module cache, so dependency sources can be inspected without prompts.
+# TODO: make the dependency-source directories a per-repo config setting; this
+# and the "~/go/pkg/mod" line in the review prompt assume a Go repo.
 AGENT_SETTINGS = {
     "permissions": {
         "additionalDirectories": ["~/go/pkg/mod"],

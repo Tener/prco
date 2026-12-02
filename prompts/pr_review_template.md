@@ -23,12 +23,20 @@ Compute a run suffix ONCE, before you create any file:
 
     <suffix> = <model-id>.<unix-timestamp>
 
-<model-id> is your own model ID in kebab-case (e.g.
-claude-fable-5; if uncertain of the exact ID, use your best
-label). Take the timestamp from `date +%s`. Name EVERY file you
-create with the suffix before the extension --
+<model-id> is your own model ID, lowercased, with every run of
+characters other than letters and digits replaced by one dash; if
+uncertain of the exact ID, use your best label in the same form.
+Take the timestamp from `date +%s`. Examples:
+
+    Claude Opus 5.5   -> claude-opus-5-5.1796234463
+    GPT-6.2 (sol)     -> gpt-6-2-sol.1796234259    (not gpt-6.2-sol)
+    gpt-6-codex       -> gpt-6-codex.1796232220
+
+Name EVERY file you create with the suffix before the
+extension --
 
     PR_REVIEW_REPORT.<suffix>.html
+    PR_REVIEW_NOTES.<suffix>.md     (your notes file)
     generate_report.<suffix>.py
 
 -- scratch files included. Never write to an unsuffixed shared
@@ -63,7 +71,7 @@ Backtracking is the one sanctioned way to revisit a step. When a
 later step exposes a gap -- the steps below name each kind and
 where it sends you -- return to the earliest step that owns the
 gap, redo it for the gap's scope only (one finding, one code
-path, one property area), then re-run every later step for
+path, one criteria area), then re-run every later step for
 whatever the redo changed. Reopen that step's task-list entry
 while you do. Rules:
   - Never edit the step-5 list after opening PR_COMMENTS.json; a
@@ -71,9 +79,9 @@ while you do. Rules:
     finding found on a loop takes the category of the step whose
     gap triggered it.
   - A loop into step 3 never feeds back into how step 10 derives
-    properties.
+    acceptance criteria.
   - Redo a step at most twice per gap. A gap still open after
-    that becomes an assumption row (step 9) whose rationale
+    that becomes a precondition row (step 9) whose rationale
     starts "Unverified:" and says what would settle it.
   - Log every loop in your notes file: trigger, from step, to
     step, outcome. Loops never appear in the report.
@@ -85,7 +93,8 @@ framing, and your attention is steered toward what they flagged
 and away from what they did not.
 
 Named rules to apply during step 3. If any fires, raise it in
-your findings by name (R1 / R2 / R3). They distill recurring
+your findings by name (clever-compat-trick, silent-invariant,
+proto-critical-extension-required). They distill recurring
 failure modes around wire-contract and cross-version code, and
 apply to type-only PRs and helper-introducing PRs that look
 small but ship structural decisions.
@@ -181,7 +190,7 @@ R3 - proto-critical-extension-required
      Record the reconciliation (which thread, which state, what
      evidence) in your notes file, not in the report. The report
      carries the outcome only: an open concern becomes a finding
-     with category (c) and a bare "Thread <id>." pointer; a
+     with category (c) whose thread field links the thread; a
      resolved one is not rendered at all. If you are also asked
      to merge findings from other agents' reports, merge the
      finding, never the attribution: the reader does not need to
@@ -196,20 +205,21 @@ R3 - proto-critical-extension-required
      Keep the report terse. Assume the reader reads every word
      and that their time is the scarce resource. State each
      finding in the fewest words that keep it verifiable. Short
-     declarative sentences over paragraphs; let the bluf, repro,
+     declarative sentences over paragraphs; let the summary, repro,
      table and snippets carry the load.
 
      Each part of a finding has one job, and nothing appears in
      two parts:
-       bluf         the problem, in a handful of words;
-       impact       the consequence for the affected person;
-       fails        the validation properties it violates (step 10);
-       description  the mechanism: why the code behaves this way;
-       assumptions  the preconditions and their likelihood;
-       repro        how to observe it;
-       action       what to change.
+       summary        the problem, in a handful of words;
+       impact         the consequence for the affected person;
+       violates       the acceptance criteria it violates (step 10);
+       cause          the root cause: why the code behaves this way;
+       preconditions  what must be true for it to happen, and how
+                      likely each is;
+       repro          the steps to reproduce or observe it;
+       fix            the suggested fix: what to change.
      If the repro or the table already shows something, the
-     description does not say it again in prose.
+     root cause does not say it again in prose.
 
      Not in the report, ever:
        - who found it: agent or model names, other reports,
@@ -223,29 +233,32 @@ R3 - proto-critical-extension-required
          thread, a request to update docs, a disagreement between
          reviewers. Those belong in the PR conversation;
        - restating the code back in English, or a prose recap of
-         what the bluf already says.
-     Allowed pointers: a bare "Thread <id>." when a GitHub thread
-     already discusses the issue, and a rule badge (R1/R2/R3).
+         what the summary already says.
+     Allowed pointers: the thread field when a GitHub thread
+     already discusses the issue, and the rule field (the rule's
+     name, e.g. silent-invariant).
      Evidence you produced belongs in one clause ("Reproduced
      with a unit test at head."), not a narrative.
 
-     Distinguish:
+     Distinguish, in your notes and the generator's data:
        (a) original observations from step 5,
        (b) new issues discovered during step 6,
        (c) prior concerns you confirm still open,
        (d) prior concerns you believe resolved (state evidence),
        (e) new issues discovered during step 10.
+     The report does not show the category; a (c) finding links
+     its thread.
 
-     Category (d) entries are noise for the reader. Keep them in
-     the generator's data for the audit trail but filter them out
-     before rendering; the report carries only open findings.
+     Category (d) entries are noise for the reader. Record them,
+     with their evidence, in your notes file only; the generator
+     and the report carry only open findings.
 
-  8. User impact. For every open finding, one paragraph in the
+  8. Impact. For every open finding, one paragraph in the
      affected person's terms: what they see, what they can and
      cannot do about it, and who they are (end user running tsh,
      cluster admin, MCP client author). Never a restatement of
-     the code or of the bluf, and no overlap with the
-     description: impact is the consequence, description is the
+     the code or of the summary, and no overlap with the root
+     cause: impact is the consequence, the root cause is the
      mechanism. "Requests fail" is not impact; "the user is told
      to run X, runs it, and nothing changes" is. For a finding
      with no live effect, say so in one sentence and name the
@@ -254,14 +267,15 @@ R3 - proto-critical-extension-required
      back to step 3 to confirm the finding is real; if it is not,
      drop it at step 7.
 
-  9. Threat-model assumptions. Every finding rests on unstated
+  9. Preconditions. Every finding rests on unstated
      preconditions: an actor with certain rights, a timing
      window, a client behaviour, a provider default, a user
-     sequence, a deployment topology. For every open finding,
-     list them explicitly, one row each, and rate each row's
-     likelihood on the fixed scale very-low / low /
-     low-to-medium / medium / high with a one-line rationale.
-     Close with a combined likelihood: the chain is only as
+     sequence, a deployment topology, an input shape, a payload
+     size, version skew. For every open finding, list them
+     explicitly, one row each, and rate each row's likelihood on
+     the fixed scale very-low / low / low-to-medium / medium /
+     high with a one-line rationale.
+     Close with the overall likelihood: the chain is only as
      likely as its weakest necessary link, so pick the least
      likely necessary row and say why.
      Likelihood and severity are separate judgments; a
@@ -271,37 +285,33 @@ R3 - proto-critical-extension-required
      belong in the table too, rated high, with the rationale
      starting "Verified:" and naming where. No sentence about
      why the row is listed.
-     For non-security findings the same table applies with
-     "assumption" read as "precondition for the failure to
-     occur": input shape, payload size, timing, user sequence,
-     version skew. Same shape, different vocabulary.
      Source these rows from the argument-decomposition residual
      register and the invariant matrix from step 3; a leaf you
-     could not support or an unknown matrix cell is an
-     assumption row waiting to be rated.
+     could not support or an unknown matrix cell is a
+     precondition row waiting to be rated.
      Gaps: a necessary row is a guess you could check -> back to
      step 3 to verify it, so it becomes "Verified:" or the
-     finding weakens; the combined likelihood contradicts the
+     finding weakens; the overall likelihood contradicts the
      severity -> back to step 7 to re-rate.
 
- 10. Validation properties. Set the findings aside and reframe
-     the problem: you are writing the validation plan for an
+ 10. Acceptance criteria. Set the findings aside and reframe
+     the problem: you are writing the acceptance criteria for an
      implementation of this change, or for a later iteration of
-     it that fixes the observed faults. What properties would
-     you want to see satisfied? Derive them fresh from that
-     angle, not from the step-3 invariant matrix or the argument
-     tree; the point is a second way of thinking about the
-     system, and it only works if it is not the first one
-     restated.
+     it that fixes the observed faults. What would you want to
+     see hold before accepting it? Derive the criteria fresh
+     from that angle, not from the step-3 invariant matrix or
+     the argument tree; the point is a second way of thinking
+     about the system, and it only works if it is not the first
+     one restated.
 
-     Each property gets an ID, a short title, a one-sentence
-     statement of what must hold, and how to validate it: the
+     Each criterion gets an ID, a short title, a one-sentence
+     statement of what must hold, and how to verify it: the
      concrete kind of evidence (a model check, a simulator, a
      fault-injection test, a table-driven test, an upgrade test
      against an existing fleet, a load test, a doc review), not
      "add tests".
 
-     Group the properties. Choose the groups that fit the
+     Group the criteria. Choose the groups that fit the
      system; rename, merge, split, or invent them freely. For
      inspiration, not a checklist:
        - safety: nothing bad happens (no double action, no lost
@@ -345,25 +355,25 @@ R3 - proto-critical-extension-required
      Give each group an ID prefix (S1, L1, C1, ...) so IDs read
      as the kind of failure.
 
-     Then map every open finding to the properties it fails,
+     Then map every open finding to the criteria it violates,
      each with one clause on how. The mapping must be total: a
-     finding that fails no property means the list is missing
-     one; add the property rather than stretching an existing
-     one to cover it.
+     finding that violates no criterion means the list is
+     missing one; add the criterion rather than stretching an
+     existing one to cover it.
 
-     Then check the other direction. For each property no
-     finding fails, check whether the change satisfies it. A
+     Then check the other direction. For each criterion no
+     finding violates, check whether the change satisfies it. A
      violation is a new finding, category (e): back to step 3 to
      give it the same scrutiny as any other finding, then steps
-     7 to 9 for its ID, impact and assumptions, and map it to the
-     property. A property the change satisfies, or that only an
-     implementation can settle, stays as a test target.
-     Gap: a property group covers an area the step-2 risk
+     7 to 9 for its ID, impact and preconditions, and map it to
+     the criterion. A criterion the change satisfies, or that
+     only an implementation can settle, stays as a test target.
+     Gap: a criteria group covers an area the step-2 risk
      assessment never weighed (rollout, cost, operability, ...)
      -> back to step 2 for that area, then step 3.
 
-     Close with validation priorities: the few efforts that
-     would cover the most properties, and why.
+     Close with testing priorities: the few efforts that would
+     verify the most criteria, and why.
 
  11. Gap check. Before rendering, answer each question below
      with yes or no, in your notes file. Any no is a gap: take
@@ -373,18 +383,19 @@ R3 - proto-critical-extension-required
          reviewed in step 3? (no -> step 3)
        - Does every open finding name who is affected and what
          they see? (no -> step 3)
-       - Does every necessary assumption row cite evidence, or
+       - Does every necessary precondition row cite evidence, or
          start "Unverified:" after two redos? (no -> step 3)
-       - Does every combined likelihood square with its
+       - Does every overall likelihood square with its
          finding's severity? (no -> step 7)
-       - Does every open finding fail at least one property?
-         (no -> step 10)
-       - Has every property no finding fails been checked
+       - Does every open finding violate at least one
+         criterion? (no -> step 10)
+       - Has every criterion no finding violates been checked
          against the change? (no -> step 10)
-       - Did step 2 weigh every area a property group covers?
+       - Did step 2 weigh every area a criteria group covers?
          (no -> step 2)
-       - Does every finding that can be demonstrated have a
-         repro you can build from the code at head? (no -> step 3)
+       - Does every finding that can be demonstrated have steps
+         to reproduce you can build from the code at head?
+         (no -> step 3)
 
  12. Produce PR_REVIEW_REPORT.<suffix>.html in this worktree via
      the PR_RENDER.py helper (already in the worktree; stdlib
@@ -394,10 +405,10 @@ R3 - proto-critical-extension-required
          python3 generate_report.<suffix>.py
 
      The helper handles syntax coloring, the report shell (inline
-     CSS+JS, findings index, card layout and folding, links to the
-     head commit, copy buttons), and produces a self-contained HTML
-     document. Read PR_RENDER.py's docstring for the exact
-     argument shape; the contract is:
+     CSS+JS, contents sidebar, findings table, card layout and
+     folding, links to the head commit, copy buttons), and
+     produces a self-contained HTML document. Read PR_RENDER.py's
+     docstring for the exact argument shape; the contract is:
 
        from_file(path, start, end, hl_lines=[...]) -- one
          syntax-highlighted code block for a file:line range,
@@ -413,7 +424,7 @@ R3 - proto-critical-extension-required
          Events are ("msg", src, dst, label[, kind]) with kind
          call / reply / danger / fail, ("note", who, text), and
          ("mark", text) for a time divider.
-       render_report(meta, findings, properties, priorities) --
+       render_report(meta, findings, criteria, priorities) --
          the full document.
 
      meta fields:
@@ -426,21 +437,22 @@ R3 - proto-critical-extension-required
        base_branch  base branch name.
 
      Each finding: id (kebab-case, see step 7), severity
-     (blocker/high/medium/low/nit), location (file:line),
-     category (a/b/c/e from step 7), rule (R1/R2/R3 or None),
-     bluf (few-word bottom line), impact (HTML, step 8),
-     description (HTML), assumptions (step 9, see below),
-     repro (HTML), action (HTML), snippets (list of
-     pre-rendered blocks from from_file / render_snippet), and
-     fails (step 10, see below).
+     (blocker/high/medium/low/nit), location (file:line), rule
+     (the rule's name, e.g. silent-invariant, or None), thread (URL of the review thread for a
+     category (c) finding, else omitted), summary (a few words),
+     impact (HTML, step 8), cause (HTML, the root cause),
+     preconditions (step 9, see below), repro (HTML, the steps to
+     reproduce), fix (HTML, the suggested fix), snippets (list
+     of pre-rendered blocks from from_file / render_snippet), and
+     violates (step 10, see below).
 
      impact is required on every finding; the renderer refuses a
-     finding without one. assumptions is required for blocker,
+     finding without one. preconditions is required for blocker,
      high and medium, optional for low and nit. Its shape:
 
-         "assumptions": {{
+         "preconditions": {{
              "rows": [
-                 ("<assumption HTML>", "<likelihood>", "<rationale HTML>"),
+                 ("<precondition HTML>", "<likelihood>", "<rationale HTML>"),
                  ...
              ],
              "overall": ("<likelihood>", "<rationale HTML>"),
@@ -448,36 +460,37 @@ R3 - proto-critical-extension-required
 
      <likelihood> is one of PR_RENDER.LIKELIHOODS: very-low, low,
      low-to-medium, medium, high. Anything else raises. The
-     renderer draws the callout and the table; do not inject CSS
-     or build the table by hand.
+     renderer draws the likelihood row and the table; do not
+     inject CSS or build the table by hand.
 
-     properties, fails and priorities carry step 10, and all
+     criteria, violates and priorities carry step 10, and all
      three are required:
 
-         properties=[
+         criteria=[
              ("<group name>", [
                  {{"id": "S1", "title": "<title>",
-                  "statement": "<HTML>", "validate": "<HTML>"}},
+                  "statement": "<HTML>", "verify": "<HTML>"}},
                  ...
              ]),
              ...
          ],
-         priorities="<HTML>",
+         priorities="<HTML>",   # the testing priorities
 
      and on each finding
 
-         "fails": [("<property id>", "<how, HTML>"), ...],
+         "violates": [("<criterion id>", "<how, HTML>"), ...],
 
-     Property IDs are unique across groups. The renderer raises
-     on an empty fails or an unknown ID, links each finding to
-     its properties, and renders the properties section after
-     the findings with a "Failed by" column linking back. Do not
-     build that section or its links by hand.
+     Criterion IDs are unique across groups. The renderer raises
+     on an empty violates or an unknown ID, links each finding to
+     its criteria, and renders the acceptance criteria section
+     after the findings with a "Violated by" column linking back.
+     Do not build that section or its links by hand.
 
-     bluf leads every finding -- the bottom line in a handful of
+     summary leads every finding -- the problem in a handful of
      words, e.g. "Auth bypass: ctx never checked". Name the
      problem, not the fix; the reader should grasp the finding
-     before reading another word.
+     before reading another word. It is also the finding's entry
+     in the contents.
 
      Prefer code to prose when explaining a finding. It is a
      spectrum: some findings reduce cleanly to a short failing
@@ -485,9 +498,8 @@ R3 - proto-critical-extension-required
      that point at the idea (`// ... canonicalization happens
      here, before the check`); some are too abstract to codify
      and only then fall back to prose. Lean toward the code end.
-     Carry that code in repro and snippets; keep description and
-     action prose for what code cannot express, not for
-     restating it.
+     Carry that code in repro and snippets; keep cause and fix
+     prose for what code cannot express, not for restating it.
 
      A snippet shows the lines that carry the argument, not the
      whole function: cut to the branch, call or assignment the
@@ -495,7 +507,7 @@ R3 - proto-critical-extension-required
      from_file result to every finding that needs it; the report
      shows it once and links the repeats back to it.
 
-     repro is a key item: the minimal way to reproduce or
+     repro is a key item: the minimal steps to reproduce or
      observe the issue. Pick the shape that fits and render it
      with the matching helper:
        - a failing test or code excerpt -> render_snippet with
@@ -520,7 +532,7 @@ R3 - proto-critical-extension-required
      when the finding is genuinely too abstract to codify.
 
      Gaps: the renderer raises -> back to the step that owns the
-     field (impact 8, assumptions 9, fails and properties 10);
+     field (impact 8, preconditions 9, violates and criteria 10);
      building a repro shows the finding does not hold as stated
      -> back to step 3.
 
