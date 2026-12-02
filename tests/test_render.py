@@ -557,12 +557,15 @@ def test_findings_table_lists_findings_by_severity_with_links():
     doc = _report(findings=[_finding(id="2-low-thing", severity="low", summary="Minor"),
                             _finding(summary="Auth bypass")])
     index = doc[doc.index('class="index"'):doc.index("</table>", doc.index('class="index"'))]
-    assert "<th>Summary</th><th>Violates</th>" in index
+    assert "<th>ID</th><th>Violates</th><th>Summary</th>" in index
     assert index.index('href="#1-test-finding"') < index.index('href="#2-low-thing"')
     assert '<span class="badge high">High</span>' in index
-    assert ">lib/a.go:10<" in index
+    assert "lib/a.go" not in index
     assert "Auth bypass" in index
     assert 'href="#crit-S1"' in index
+    # Each criterion link previews the criterion and how the finding violates it.
+    assert '<span class="crit-pop" role="tooltip"><span class="crit-def"><b class="mono">S1</b>' in index
+    assert '<span class="crit-how">' in index
     # Cards follow the table in the same order.
     assert doc.index('id="1-test-finding"') < doc.index('id="2-low-thing"')
     assert doc.index('class="index"') < doc.index('id="1-test-finding"')
@@ -665,9 +668,6 @@ def test_file_line_refs_in_text_link_to_head_commit(tmp_path, monkeypatch):
     assert f'<a class="ref" href="{blob}#L7" title="Open at head commit">lib/a.go:7</a>.' in doc
     assert f'href="{blob}#L3-L4"' in doc
     assert f'href="{blob}#L9"' in doc
-    # The findings table's location column links too.
-    index = doc[doc.index('class="index"'):doc.index("</table>", doc.index('class="index"'))]
-    assert f'href="{blob}#L10"' in index
 
 
 def test_file_line_refs_left_alone_where_they_do_not_belong(tmp_path, monkeypatch):
@@ -679,7 +679,7 @@ def test_file_line_refs_left_alone_where_they_do_not_belong(tmp_path, monkeypatc
               '<a href="#z">lib/a.go:2</a></p>',
         snippets=[render.render_snippet("// lib/a.go:3", first_line=1)],
     )])
-    assert doc.count('class="ref"') == 1  # only the findings table location
+    assert doc.count('class="ref"') == 0
     assert '<a href="#z">lib/a.go:2</a>' in doc
     # Without a GitHub PR URL nothing is linked.
     doc = _report(meta={**_META, "url": "file:///x"}, findings=[_finding(cause="<p>lib/a.go:7</p>")])

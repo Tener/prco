@@ -877,7 +877,35 @@ table.index, .preconditions table, table.criteria {
 table.index { margin-bottom: var(--gap-5); }
 .index td { vertical-align: baseline; }
 .index td.nw { white-space: nowrap; }
-.index td.loc { color: var(--text-2); overflow-wrap: anywhere; }
+
+/* Criterion preview: the criterion's definition and how the finding
+   violates it, on hover or focus. */
+.crit-ref { position: relative; }
+.crit-pop {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    z-index: 10;
+    width: max-content;
+    max-width: 28rem;
+    margin-top: var(--gap-1);
+    padding: var(--gap-2) var(--gap-3);
+    white-space: normal;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+.crit-ref:hover .crit-pop, .crit-ref:focus-within .crit-pop { display: block; }
+.crit-pop > span { display: block; }
+.crit-how {
+    margin-top: var(--gap-2);
+    padding-top: var(--gap-2);
+    border-top: 1px solid var(--border);
+    color: var(--text-2);
+}
 
 /* Finding card. */
 .finding {
@@ -1344,21 +1372,31 @@ def _render_criteria(criteria, findings, priorities) -> str:
     )
 
 
-def _render_index(findings) -> str:
-    """The findings table: severity, ID, location, summary, violates."""
+def _criterion_preview(cid, how, criteria) -> str:
+    """A criterion link that shows, on hover or focus, the criterion's
+    definition and how the finding violates it."""
+    c = criteria[cid]
+    return (f'<span class="crit-ref">{_criterion_link(cid)}'
+            f'<span class="crit-pop" role="tooltip">'
+            f'<span class="crit-def"><b class="mono">{html.escape(cid)}</b> '
+            f'<b>{c["title"]}.</b> {c["statement"]}</span>'
+            f'<span class="crit-how">{how}</span></span></span>')
+
+
+def _render_index(findings, criteria) -> str:
+    """The findings table: severity, ID, violates, summary."""
     rows = []
     for f in findings:
         sev = f["severity"].lower()
         fid = html.escape(f["id"], quote=True)
-        violates = ", ".join(_criterion_link(cid) for cid, _ in f["violates"])
+        violates = ", ".join(_criterion_preview(cid, how, criteria) for cid, how in f["violates"])
         rows.append(
             f'<tr><td class="nw"><span class="badge {sev}">{_SEVERITY_LABEL[sev]}</span></td>'
             f'<td class="nw"><a class="mono" href="#{fid}">{html.escape(f["id"])}</a></td>'
-            f'<td class="loc mono">{html.escape(f["location"])}</td>'
-            f'<td>{f.get("summary") or ""}</td>'
-            f'<td class="nw">{violates}</td></tr>')
-    return ('<table class="index"><thead><tr><th>Severity</th><th>ID</th><th>Location</th>'
-            f'<th>Summary</th><th>Violates</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
+            f'<td class="nw">{violates}</td>'
+            f'<td>{f.get("summary") or ""}</td></tr>')
+    return ('<table class="index"><thead><tr><th>Severity</th><th>ID</th>'
+            f'<th>Violates</th><th>Summary</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
 
 
 def _plural(n, word) -> str:
@@ -1526,7 +1564,7 @@ def render_report(meta: dict, findings: list, criteria: list, priorities: str) -
     ctx = {"criteria": index, "repo": _repo_url(meta), "head": meta["head_commit"], "seen": {}}
     if ordered:
         cards = "\n".join(_render_finding(f, ctx) for f in ordered)
-        body = f'<h2 id="findings">Findings</h2>{_render_index(ordered)}\n{cards}'
+        body = f'<h2 id="findings">Findings</h2>{_render_index(ordered, index)}\n{cards}'
     else:
         body = '<h2 id="findings">Findings</h2><p><em>No findings.</em></p>'
     criteria_html = _render_criteria(criteria, findings, priorities)
