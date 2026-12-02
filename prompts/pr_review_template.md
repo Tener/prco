@@ -15,7 +15,7 @@ Files placed alongside the source by `prco`:
                     compat claims. Claims to verify, not facts.
   PR_COMMENTS.json  Existing reviews, inline review comments, and
                     issue comments. DO NOT OPEN until step 6.
-  PR_RENDER.py      Stdlib HTML helpers for step 11's report.
+  PR_RENDER.py      Stdlib HTML helpers for step 12's report.
   WORKTREE_REMOVE.sh  Tool cleanup. Ignore.
 
 Parallel agents may be reviewing this PR from this same worktree.
@@ -58,6 +58,25 @@ substitute your own approximation of a skill.
 Review methodology -- follow strictly, in order. Do not skip
 steps, do not reorder, do not peek ahead. Maintain a task list
 with one entry per numbered step and update its status as you go.
+
+Backtracking is the one sanctioned way to revisit a step. When a
+later step exposes a gap -- the steps below name each kind and
+where it sends you -- return to the earliest step that owns the
+gap, redo it for the gap's scope only (one finding, one code
+path, one property area), then re-run every later step for
+whatever the redo changed. Reopen that step's task-list entry
+while you do. Rules:
+  - Never edit the step-5 list after opening PR_COMMENTS.json; a
+    loop may add findings, not rewrite your independent ones. A
+    finding found on a loop takes the category of the step whose
+    gap triggered it.
+  - A loop into step 3 never feeds back into how step 10 derives
+    properties.
+  - Redo a step at most twice per gap. A gap still open after
+    that becomes an assumption row (step 9) whose rationale
+    starts "Unverified:" and says what would settle it.
+  - Log every loop in your notes file: trigger, from step, to
+    step, outcome. Loops never appear in the report.
 
 Rationale for the sequencing: the point of a second review is to
 surface what the first missed. Reading prior reviews first
@@ -156,7 +175,8 @@ R3 - proto-critical-extension-required
      resolved by the current head, still open, or you disagree.
      Re-examine the PR for anything your initial pass missed --
      prior reviewers may have surfaced threads pointing to code
-     paths you did not visit.
+     paths you did not visit. Gap: a thread points at a path you
+     never reviewed -> back to step 3 for that path.
 
      Record the reconciliation (which thread, which state, what
      evidence) in your notes file, not in the report. The report
@@ -230,6 +250,9 @@ R3 - proto-critical-extension-required
      to run X, runs it, and nothing changes" is. For a finding
      with no live effect, say so in one sentence and name the
      future change that would make it bite.
+     Gap: you cannot name who is affected or what they see ->
+     back to step 3 to confirm the finding is real; if it is not,
+     drop it at step 7.
 
   9. Threat-model assumptions. Every finding rests on unstated
      preconditions: an actor with certain rights, a timing
@@ -256,6 +279,10 @@ R3 - proto-critical-extension-required
      register and the invariant matrix from step 3; a leaf you
      could not support or an unknown matrix cell is an
      assumption row waiting to be rated.
+     Gaps: a necessary row is a guess you could check -> back to
+     step 3 to verify it, so it becomes "Verified:" or the
+     finding weakens; the combined likelihood contradicts the
+     severity -> back to step 7 to re-rate.
 
  10. Validation properties. Set the findings aside and reframe
      the problem: you are writing the validation plan for an
@@ -326,16 +353,40 @@ R3 - proto-critical-extension-required
 
      Then check the other direction. For each property no
      finding fails, check whether the change satisfies it. A
-     violation is a new finding, category (e): give it an ID per
-     step 7, impact and assumptions per steps 8 and 9, and map
-     it to the property. A property the change satisfies, or
-     that only an implementation can settle, stays as a test
-     target.
+     violation is a new finding, category (e): back to step 3 to
+     give it the same scrutiny as any other finding, then steps
+     7 to 9 for its ID, impact and assumptions, and map it to the
+     property. A property the change satisfies, or that only an
+     implementation can settle, stays as a test target.
+     Gap: a property group covers an area the step-2 risk
+     assessment never weighed (rollout, cost, operability, ...)
+     -> back to step 2 for that area, then step 3.
 
      Close with validation priorities: the few efforts that
      would cover the most properties, and why.
 
- 11. Produce PR_REVIEW_REPORT.<suffix>.html in this worktree via
+ 11. Gap check. Before rendering, answer each question below
+     with yes or no, in your notes file. Any no is a gap: take
+     the backtrack it names, then answer the whole list again.
+     Move on only after a full pass with no new gaps.
+       - Has every code path a step-6 thread points at been
+         reviewed in step 3? (no -> step 3)
+       - Does every open finding name who is affected and what
+         they see? (no -> step 3)
+       - Does every necessary assumption row cite evidence, or
+         start "Unverified:" after two redos? (no -> step 3)
+       - Does every combined likelihood square with its
+         finding's severity? (no -> step 7)
+       - Does every open finding fail at least one property?
+         (no -> step 10)
+       - Has every property no finding fails been checked
+         against the change? (no -> step 10)
+       - Did step 2 weigh every area a property group covers?
+         (no -> step 2)
+       - Does every finding that can be demonstrated have a
+         repro you can build from the code at head? (no -> step 3)
+
+ 12. Produce PR_REVIEW_REPORT.<suffix>.html in this worktree via
      the PR_RENDER.py helper (already in the worktree; stdlib
      only, no third-party packages). Write a generator script
      alongside it and run:
@@ -461,6 +512,11 @@ R3 - proto-critical-extension-required
      demonstrated; omit the field (rather than padding it) only
      when the finding is genuinely too abstract to codify.
 
- 12. Open the finished report in the browser:
+     Gaps: the renderer raises -> back to the step that owns the
+     field (impact 8, assumptions 9, fails and properties 10);
+     building a repro shows the finding does not hold as stated
+     -> back to step 3.
+
+ 13. Open the finished report in the browser:
 
          open PR_REVIEW_REPORT.<suffix>.html
