@@ -123,6 +123,7 @@ import html
 import json
 import os
 import re
+from html.parser import HTMLParser
 
 CSS_CLASS = "hl"
 
@@ -730,6 +731,11 @@ _REPORT_CSS = """
     --sev-medium: #f1c40f;
     --sev-low: #3498db;
     --sev-nit: #95a5a6;
+    --lk-very-low: #4caf50;      /* likelihood ramp, green to red */
+    --lk-low: #9ccc65;
+    --lk-low-to-medium: #d4e157;
+    --lk-medium: #ffb300;
+    --lk-high: #f4511e;
     --seq-harm: #e74c3c;    /* sequence diagrams: the harmful message */
     --note-bg: #2a2d23;     /* sequence diagrams: note boxes */
     --note-border: #6b6b3a;
@@ -801,7 +807,7 @@ a.badge.thread:hover { text-decoration: none; border-color: var(--link); }
 .lbl.exp { background: var(--expected); color: #fff; }
 .lbl.act { background: var(--actual); color: #fff; }
 
-/* Likelihood: a five-step meter plus its word, independent of colour. */
+/* Likelihood: a five-step meter coloured by level, plus its word. */
 .lk {
     display: inline-flex;
     align-items: center;
@@ -813,7 +819,12 @@ a.badge.thread:hover { text-decoration: none; border-color: var(--link); }
 }
 .meter { display: inline-flex; gap: 2px; }
 .meter i { width: 0.4rem; height: 0.75rem; border-radius: 1px; background: var(--border); }
-.meter i.on { background: var(--text); }
+.meter i.on { background: var(--lk); }
+.lk.very-low      { --lk: var(--lk-very-low); }
+.lk.low           { --lk: var(--lk-low); }
+.lk.low-to-medium { --lk: var(--lk-low-to-medium); }
+.lk.medium        { --lk: var(--lk-medium); }
+.lk.high          { --lk: var(--lk-high); }
 .row.likelihood .lk { margin-right: var(--gap-3); }
 
 button.copy {
@@ -1025,6 +1036,8 @@ html { scroll-padding-top: var(--gap-4); }
 .toc ol ol li { margin: var(--gap-1) 0; line-height: 1.35; }
 .toc ol ol a { color: var(--text-2); display: flex; gap: var(--gap-2); align-items: baseline; }
 .toc ol ol a:hover { color: var(--text); }
+.toc ol ol a.group { color: var(--text); }
+.toc ol ol ol { margin: 0 0 var(--gap-2) var(--gap-4); }
 .toc .count { color: var(--text-2); font-weight: 400; }
 .dot {
     flex: none;
@@ -1306,7 +1319,7 @@ def _render_criteria(criteria, findings, priorities) -> str:
             violated_by.setdefault(cid, []).append(f["id"])
     rows = []
     for gi, (name, items) in enumerate(criteria, 1):
-        rows.append(f'<tr class="group" id="group-{gi}"><th colspan="4">{html.escape(name)}</th></tr>')
+        rows.append(f'<tr class="group" id="group-{gi}"><th colspan="4">{gi}. {html.escape(name)}</th></tr>')
         for c in items:
             ids = violated_by.get(c["id"], [])
             if ids:
@@ -1367,24 +1380,60 @@ def _summary_line(findings, criteria) -> str:
             f'{n_crit} {crit} in {_plural(len(criteria), "group")}</p>')
 
 
-def _render_toc(findings, criteria) -> str:
-    """The contents list: findings, criteria groups, testing priorities."""
+class _ListItemCounter(HTMLParser):
+    """Counts the items of the outermost lists in an HTML fragment."""
+
+    def __init__(self):
+        super().__init__()
+        self.depth = 0
+        self.items = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("ol", "ul"):
+            self.depth += 1
+        elif tag == "li" and self.depth == 1:
+            self.items += 1
+
+    def handle_endtag(self, tag):
+        if tag in ("ol", "ul"):
+            self.depth -= 1
+
+
+def _count_list_items(fragment) -> int:
+    counter = _ListItemCounter()
+    counter.feed(str(fragment))
+    counter.close()
+    return counter.items
+
+
+def _toc_count(n) -> str:
+    return f' <span class="count">({n})</span>' if n else ""
+
+
+def _render_toc(findings, criteria, priorities) -> str:
+    """The contents list: findings, numbered criteria groups with their
+    criteria, testing priorities. Counts are in parentheses."""
     items = "".join(
         f'<li><a href="#{html.escape(f["id"], quote=True)}">'
         f'<span class="dot {f["severity"].lower()}" title="{_SEVERITY_LABEL[f["severity"].lower()]}"></span>'
         f'{f.get("summary") or html.escape(f["id"])}</a></li>'
         for f in findings)
-    groups = "".join(
-        f'<li><a href="#group-{gi}">{html.escape(name)}</a></li>'
-        for gi, (name, _) in enumerate(criteria, 1))
+    groups = []
+    for gi, (name, crits) in enumerate(criteria, 1):
+        crit_items = "".join(
+            f'<li><a href="#{html.escape("crit-" + c["id"], quote=True)}">'
+            f'<span class="mono">{html.escape(c["id"])}</span>{c["title"]}</a></li>'
+            for c in crits)
+        groups.append(f'<li><a class="group" href="#group-{gi}">{gi}. {html.escape(name)}</a>'
+                      f'<ol>{crit_items}</ol></li>')
     finding_list = f"<ol>{items}</ol>" if items else ""
     return (
         '<nav class="toc" aria-label="Contents"><div class="section-label">Contents</div><ol>'
-        f'<li><a href="#findings">Findings</a> <span class="count">{len(findings)}</span>'
-        f'{finding_list}</li>'
-        f'<li><a href="#acceptance-criteria">Acceptance criteria</a> '
-        f'<span class="count">{sum(len(i) for _, i in criteria)}</span><ol>{groups}</ol></li>'
-        '<li><a href="#testing-priorities">Testing priorities</a></li>'
+        f'<li><a href="#findings">Findings</a>{_toc_count(len(findings))}{finding_list}</li>'
+        f'<li><a href="#acceptance-criteria">Acceptance criteria</a>'
+        f'{_toc_count(sum(len(i) for _, i in criteria))}<ol>{"".join(groups)}</ol></li>'
+        f'<li><a href="#testing-priorities">Testing priorities</a>'
+        f'{_toc_count(_count_list_items(priorities))}</li>'
         '</ol></nav>'
     )
 
@@ -1492,7 +1541,7 @@ def render_report(meta: dict, findings: list, criteria: list, priorities: str) -
         f'<style>{_REPORT_CSS}\n{style_css()}</style>'
         f'<script>{_REPORT_JS}</script>'
         f'</head><body><div class="layout">'
-        f'{_render_toc(ordered, criteria)}'
+        f'{_render_toc(ordered, criteria, priorities)}'
         f'<main>'
         f'<h1>PR #{pr} review</h1>'
         f'{_render_meta(meta)}'

@@ -405,10 +405,11 @@ def test_preconditions_optional_for_low_and_nit():
 def test_likelihood_scale_is_exported_and_styled():
     doc = _report(findings=[_finding()])
     assert render.LIKELIHOODS == ("very-low", "low", "low-to-medium", "medium", "high")
-    # The meter carries the level; no per-level colours.
+    # Each level has its own meter colour.
     assert ".meter i.on" in doc
     for lk in render.LIKELIHOODS:
-        assert f".lk.{lk}" not in doc
+        assert f".lk.{lk}" in doc
+        assert f"--lk-{lk}:" in doc
 
 
 def test_prose_blocks():
@@ -447,8 +448,8 @@ def test_criteria_section_links_back_to_findings():
     assert "<th>Criterion</th><th>How to verify</th><th>Violated by</th>" in doc
     # One table; each group is a header row.
     assert doc.count('<table class="criteria">') == 1
-    assert '<tr class="group" id="group-1"><th colspan="4">Safety</th></tr>' in doc
-    assert '<tr class="group" id="group-2"><th colspan="4">Liveness</th></tr>' in doc
+    assert '<tr class="group" id="group-1"><th colspan="4">1. Safety</th></tr>' in doc
+    assert '<tr class="group" id="group-2"><th colspan="4">2. Liveness</th></tr>' in doc
     s1 = doc[doc.index('<tr id="crit-S1">'):]
     s1 = s1[:s1.index("</tr>")]
     assert '<a class="mono" href="#1-test-finding">1-test-finding</a>' \
@@ -521,12 +522,25 @@ def test_contents_lists_findings_groups_and_priorities():
     toc = doc[doc.index('<nav class="toc"'):doc.index("</nav>")]
     assert toc.index('href="#1-test-finding"') < toc.index('href="#2-low-thing"')
     assert '<span class="dot high" title="High"></span>Auth bypass' in toc
-    assert '<a href="#findings">Findings</a> <span class="count">2</span>' in toc
-    assert '<a href="#acceptance-criteria">Acceptance criteria</a> <span class="count">3</span>' in toc
-    assert '<a href="#group-1">Safety</a>' in toc and '<a href="#group-2">Liveness</a>' in toc
-    assert 'href="#testing-priorities"' in toc
+    assert '<a href="#findings">Findings</a> <span class="count">(2)</span>' in toc
+    assert '<a href="#acceptance-criteria">Acceptance criteria</a> <span class="count">(3)</span>' in toc
+    # Groups are numbered and list their criteria.
+    assert '<a class="group" href="#group-1">1. Safety</a>' in toc
+    assert '<a class="group" href="#group-2">2. Liveness</a>' in toc
+    assert '<a href="#crit-S1"><span class="mono">S1</span>Single owner</a>' in toc
+    assert toc.index('href="#group-1"') < toc.index('href="#crit-S2"') < toc.index('href="#group-2"')
+    assert ('<a href="#testing-priorities">Testing priorities</a> <span class="count">(1)</span>'
+            in toc)
     # The contents come before the report body.
     assert doc.index("</nav>") < doc.index("<h1>")
+
+
+def test_contents_counts_top_level_priorities_only():
+    assert render._count_list_items("<ol><li>a<ul><li>x</li><li>y</li></ul></li><li>b</li></ol>") == 2
+    assert render._count_list_items("<p>Prose only.</p>") == 0
+    doc = _report(findings=[], priorities="<p>Prose only.</p>")
+    toc = doc[doc.index('<nav class="toc"'):doc.index("</nav>")]
+    assert '<a href="#testing-priorities">Testing priorities</a></li>' in toc
 
 
 def test_summary_line_counts_findings_and_criteria():
