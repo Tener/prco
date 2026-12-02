@@ -18,7 +18,9 @@ Fork PRs use the upstream repository's refs/pull/<N>/head;
 suggested agent commands in the worktree.
 
 A stack URL (github.com/<owner>/<repo>/stack/<N>) checks out each of the
-stack's PRs as above, with the same flags; --launch is not allowed there.
+stack's PRs as above, with the same flags. With a stack, --launch opens one
+tmux window per PR: in the current session when run inside tmux, otherwise
+in a new session, prco-stack-<N>, which it then attaches.
 For a PR that belongs to a stack, prco prints the stack URL.
 """
 import argparse
@@ -159,6 +161,13 @@ bold, dim, green, yellow, cyan = (
     _color("1"), _color("2"), _color("32"), _color("33"), _color("36")
 )
 
+
+def link(text, url, stream=sys.stdout):
+    """`text` as an OSC 8 terminal hyperlink to `url`, on the same terms as colour."""
+    if not stream.isatty() or os.environ.get("NO_COLOR"):
+        return text
+    return f"\033]8;;{url}\033\\{text}\033]8;;\033\\"
+
 # Error palette (stderr) -- TTY-detected on stderr, so colors survive
 # even when stdout is piped/redirected.
 e_err = _color("1;31", sys.stderr)
@@ -295,10 +304,24 @@ def conflict_message(worktree, pr_arg):
     ])
 
 
-def fetch_stack_prs(slug, number):
-    """PR numbers of a stack, bottom (nearest the base) first."""
-    stack = json.loads(run("gh", "api", f"repos/{slug}/stacks/{number}", capture=True).stdout)
-    return [p["number"] for p in stack["pull_requests"]]
+def fetch_stack(slug, number):
+    """The stack object; its `pull_requests` run bottom (nearest the base) first."""
+    return json.loads(run("gh", "api", f"repos/{slug}/stacks/{number}", capture=True).stdout)
+
+
+def format_stack(slug, stack):
+    prs = stack["pull_requests"]
+    number = stack["number"]
+    lines = [
+        f"{bold(f'Stack #{number}')}: {len(prs)} PRs onto {yellow(stack['base']['ref'])}",
+        f"  {cyan(stack_url(slug, number))}",
+    ]
+    for i, p in enumerate(prs, 1):
+        state = "merged" if p.get("merged_at") else p["state"]
+        note = "" if state == "open" else f"  {dim(f'({state})')}"
+        pr = cyan(link(f"#{p['number']}", p["html_url"]))
+        lines.append(f"  {i}. {pr} {p['title']}{note}")
+    return "\n".join(lines)
 
 
 def fetch_pr_stack(slug, pr):
@@ -499,10 +522,19 @@ def main():
         edit_config(cfg, exit_code=1)
 
     if stack is not None:
-        if launch:
-            ap.error("--launch starts one agent; it can't be used with a stack URL")
         repo, number = stack
-        prs = fetch_stack_prs(repo.slug, number)
+        if launch and shutil.which("tmux") is None:
+            ap.error("--launch with a stack URL runs one agent per PR in tmux, "
+                     "which is not installed")
+        session = f"prco-stack-{number}"
+        inside = bool(os.environ.get("TMUX"))
+        if launch and not inside and tmux_has_session(session):
+            ap.error(f"tmux session {session!r} already exists; attach to it "
+                     f"(`tmux attach -t {session}`) or kill it first")
+        stack_info = fetch_stack(repo.slug, number)
+        prs = [p["number"] for p in stack_info["pull_requests"]]
+        print(format_stack(repo.slug, stack_info))
+        sys.stdout.flush()
     else:
         prs = [pr]
 
@@ -511,8 +543,9 @@ def main():
     worktrees = list_worktrees(repo.clone)
     now = datetime.datetime.now()
     plans = [plan_checkout(repo, pr, args, worktrees, now) for pr in prs]
-    for plan in plans:
-        checkout(repo, plan, args, agents)
+    for i, plan in enumerate(plans, 1):
+        position = f"{i} of {len(plans)}" if stack is not None else None
+        checkout(repo, plan, args, agents, position)
 
     if stack is None:
         membership = fetch_pr_stack(repo.slug, pr)
@@ -520,13 +553,44 @@ def main():
             print()
             print(stack_hint(repo.slug, pr, membership))
 
-    if launch:
-        argv = [*shlex.split(launch), *agent_args, "@PR_REVIEW.txt"]
-        print()
-        print(dim(f"Launching: {shlex.join(argv)}"))
-        sys.stdout.flush()
+    if not launch:
+        return
+    argv = [*shlex.split(launch), *agent_args, "@PR_REVIEW.txt"]
+    print()
+    print(dim(f"Launching: {shlex.join(argv)}"))
+    sys.stdout.flush()
+    if stack is None:
         os.chdir(plans[0].worktree)
         os.execvp(argv[0], argv)
+    else:
+        for cmd in tmux_commands(plans, argv, session, inside):
+            run(*cmd)
+        if not inside:
+            os.execvp("tmux", ["tmux", "attach-session", "-t", f"={session}"])
+
+
+def tmux_has_session(session):
+    # `=` makes the target an exact name rather than a prefix.
+    return subprocess.run(["tmux", "has-session", "-t", f"={session}"],
+                          capture_output=True).returncode == 0
+
+
+def tmux_commands(plans, argv, session, inside):
+    """tmux invocations that open one window per plan, running argv in its worktree.
+
+    Inside tmux the windows join the current session, the first one selected;
+    outside, they make up a new detached `session`.
+    """
+    commands = []
+    for i, plan in enumerate(plans):
+        window = ["-n", f"pr-{plan.pr}", "-c", str(plan.worktree), *argv]
+        if inside:
+            commands.append(["tmux", "new-window", *([] if i == 0 else ["-d"]), *window])
+        elif i == 0:
+            commands.append(["tmux", "new-session", "-d", "-s", session, *window])
+        else:
+            commands.append(["tmux", "new-window", "-d", "-t", f"={session}:", *window])
+    return commands
 
 
 @dataclass(frozen=True)
@@ -571,8 +635,11 @@ def plan_checkout(repo, pr, args, worktrees, now):
     return Plan(pr, meta, branch, worktree)
 
 
-def checkout(repo, plan, args, agents):
-    """Create or update the planned worktree, write the PR_* files, print a summary."""
+def checkout(repo, plan, args, agents, position=None):
+    """Create or update the planned worktree, write the PR_* files, print a summary.
+
+    `position` ("2 of 6") labels the PR's place in a stack in that summary.
+    """
     clone = repo.clone
     slug = repo.slug
     pr, meta, branch, worktree = plan.pr, plan.meta, plan.branch, plan.worktree
@@ -650,7 +717,8 @@ def checkout(repo, plan, args, agents):
     remove_script.chmod(0o755)
 
     print()
-    print(f"{bold(f'PR #{pr}')}: {bold(meta['title'])}")
+    place = f" {dim(f'({position})')}" if position else ""
+    print(f"{bold(f'PR #{pr}')}{place}: {bold(meta['title'])}")
     print(f"  {dim('worktree:')} {cyan(str(worktree))}")
     on_branch = worktree_at(list_worktrees(clone), worktree).branch is not None
     head_note = "" if on_branch else f"  {dim('(detached)')}"

@@ -47,7 +47,9 @@ when installed, and `prism` variants when its router is up.
 `./WORKTREE_REMOVE.sh` in the worktree tears it down.
 
 For a stack, the other flags apply to each PR, and every worktree is checked
-before any is created. `--launch` is rejected because it starts a single agent.
+before any is created. `--launch` opens one tmux window per PR, named
+`pr-<N>`. Inside tmux the windows go into the current session. Outside tmux
+they go into a new session, `prco-stack-<N>`, which prco then attaches.
 For a PR in a stack, prco prints the stack URL.
 
 ## Configuration

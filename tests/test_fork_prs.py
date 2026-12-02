@@ -198,8 +198,11 @@ def stack(checkout, monkeypatch):
     """Stack #9 holding PRs 7 and 8 (8 points at the same commit)."""
     c = checkout
     c.git(c.remote, "update-ref", "refs/pull/8/head", c.head)
-    c.api["repos/upstream/project/stacks/9"] = json.dumps(
-        {"pull_requests": [{"number": 7}, {"number": 8}]})
+    c.api["repos/upstream/project/stacks/9"] = json.dumps({
+        "number": 9, "base": {"ref": "master"}, "pull_requests": [
+            {"number": 7, "title": "Bottom", "state": "open", "merged_at": None, "html_url": "u7"},
+            {"number": 8, "title": "Top", "state": "open", "merged_at": None, "html_url": "u8"},
+        ]})
     c.worktree8 = prco.worktree_path(c.repo, 8)
 
     def invoke(*flags):
@@ -209,12 +212,16 @@ def stack(checkout, monkeypatch):
     return c
 
 
-def test_stack_checks_out_every_pr(stack):
+def test_stack_checks_out_every_pr(stack, capsys):
     c = stack
     c.invoke_stack("--branch")
     assert c.git(c.worktree, "rev-parse", "--abbrev-ref", "HEAD") == "pr-7"
     assert c.git(c.worktree8, "rev-parse", "--abbrev-ref", "HEAD") == "pr-8"
     assert (c.worktree8 / "PR_8.diff").is_file()
+    out = capsys.readouterr().out
+    assert out.startswith(f"Stack #9: 2 PRs onto master\n  {STACK_URL}\n  1. #7 Bottom\n  2. #8 Top\n")
+    assert "PR #7 (1 of 2): Fork PR" in out
+    assert "PR #8 (2 of 2): Fork PR" in out
 
 
 def test_stack_conflict_creates_no_worktree(stack):
@@ -225,12 +232,68 @@ def test_stack_conflict_creates_no_worktree(stack):
     assert not c.worktree.exists()
 
 
-def test_stack_rejects_launch(stack, monkeypatch, capsys):
+@pytest.fixture
+def tmux(stack, monkeypatch):
+    """Record tmux invocations instead of running them; no session exists."""
     c = stack
+    calls = []
     monkeypatch.setattr(prco, "agent_commands", lambda: ["claude"])
+    monkeypatch.setattr(prco.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(prco, "tmux_has_session", lambda session: False)
+    monkeypatch.setattr(prco.os, "execvp", lambda file, argv: calls.append(argv))
+    real_run = prco.run
+
+    def run(*args, **kwargs):
+        if args[0] == "tmux":
+            return calls.append(list(args))
+        return real_run(*args, **kwargs)
+    monkeypatch.setattr(prco, "run", run)
+    c.tmux_calls = calls
+    return c
+
+
+def _window(c, pr, worktree):
+    return ["-n", f"pr-{pr}", "-c", str(worktree), "claude", "@PR_REVIEW.txt"]
+
+
+def test_stack_launch_outside_tmux_creates_session_and_attaches(tmux, monkeypatch):
+    c = tmux
+    monkeypatch.delenv("TMUX", raising=False)
+    c.invoke_stack("--launch", "claude")
+    assert c.tmux_calls == [
+        ["tmux", "new-session", "-d", "-s", "prco-stack-9", *_window(c, 7, c.worktree)],
+        ["tmux", "new-window", "-d", "-t", "=prco-stack-9:", *_window(c, 8, c.worktree8)],
+        ["tmux", "attach-session", "-t", "=prco-stack-9"],
+    ]
+
+
+def test_stack_launch_inside_tmux_adds_windows(tmux, monkeypatch):
+    c = tmux
+    monkeypatch.setenv("TMUX", "/tmp/tmux-501/default,1,0")
+    c.invoke_stack("--launch", "claude")
+    assert c.tmux_calls == [
+        ["tmux", "new-window", *_window(c, 7, c.worktree)],
+        ["tmux", "new-window", "-d", *_window(c, 8, c.worktree8)],
+    ]
+
+
+def test_stack_launch_rejects_existing_session_before_checkout(tmux, monkeypatch, capsys):
+    c = tmux
+    monkeypatch.delenv("TMUX", raising=False)
+    monkeypatch.setattr(prco, "tmux_has_session", lambda session: True)
     with pytest.raises(SystemExit):
         c.invoke_stack("--launch", "claude")
-    assert "can't be used with a stack URL" in capsys.readouterr().err
+    assert "'prco-stack-9' already exists" in capsys.readouterr().err
+    assert not c.worktree.exists()
+
+
+def test_stack_launch_needs_tmux(stack, monkeypatch, capsys):
+    c = stack
+    monkeypatch.setattr(prco, "agent_commands", lambda: ["claude"])
+    monkeypatch.setattr(prco.shutil, "which", lambda name: None)
+    with pytest.raises(SystemExit):
+        c.invoke_stack("--launch", "claude")
+    assert "tmux, which is not installed" in capsys.readouterr().err
     assert not c.worktree.exists()
 
 

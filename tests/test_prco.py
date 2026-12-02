@@ -147,10 +147,44 @@ def _fake_run(monkeypatch, stdout):
     return calls
 
 
-def test_fetch_stack_prs_keeps_stack_order(monkeypatch):
-    calls = _fake_run(monkeypatch, '{"pull_requests": [{"number": 46}, {"number": 47}, {"number": 49}]}')
-    assert prco.fetch_stack_prs("o/r", 48) == [46, 47, 49]
+def test_fetch_stack_calls_stack_endpoint(monkeypatch):
+    calls = _fake_run(monkeypatch, '{"number": 48, "pull_requests": []}')
+    assert prco.fetch_stack("o/r", 48) == {"number": 48, "pull_requests": []}
     assert calls == [("gh", "api", "repos/o/r/stacks/48")]
+
+
+def _stack_pr(number, title, state, merged_at=None):
+    return {"number": number, "title": title, "state": state, "merged_at": merged_at,
+            "html_url": f"https://github.com/o/r/pull/{number}"}
+
+
+def test_format_stack_lists_prs_in_order_with_state():
+    stack = {"number": 48, "base": {"ref": "master"}, "pull_requests": [
+        _stack_pr(46, "Wire formats", "closed", "2026-11-30T00:00:00Z"),
+        _stack_pr(47, "Auth", "closed"),
+        _stack_pr(49, "Transport", "open"),
+    ]}
+    assert prco.format_stack("o/r", stack).splitlines() == [
+        "Stack #48: 3 PRs onto master",
+        "  https://github.com/o/r/stack/48",
+        "  1. #46 Wire formats  (merged)",
+        "  2. #47 Auth  (closed)",
+        "  3. #49 Transport",
+    ]
+
+
+def test_link_is_osc8_on_a_tty_only(monkeypatch):
+    class Stream:
+        def __init__(self, tty):
+            self.tty = tty
+
+        def isatty(self):
+            return self.tty
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    assert prco.link("#46", "https://x/46", Stream(True)) == "\033]8;;https://x/46\033\\#46\033]8;;\033\\"
+    assert prco.link("#46", "https://x/46", Stream(False)) == "#46"
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert prco.link("#46", "https://x/46", Stream(True)) == "#46"
 
 
 def test_fetch_pr_stack_none_outside_a_stack(monkeypatch):
