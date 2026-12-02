@@ -375,11 +375,13 @@ def test_assumptions_table_renders_rows_and_overall():
     assert "Threat-model assumptions" in doc
     assert "An admin repoints the app" in doc
     assert "clients run for hours" in doc
-    assert '<span class="lk low">Low</span>' in doc
-    assert '<span class="lk high">High</span>' in doc
+    on, off = '<i class="on"></i>', "<i></i>"
+    meter = lambda n: f'<span class="meter" aria-hidden="true">{on * n}{off * (5 - n)}</span>'
+    assert f'<span class="lk low">{meter(2)}Low</span>' in doc
+    assert f'<span class="lk high">{meter(5)}High</span>' in doc
     # The combined likelihood is a row on the card; the table folds below it.
     assert 'class="row overall"' in doc
-    assert '<span class="lk low-to-medium">Low to medium</span> weakest link' in doc
+    assert f'<span class="lk low-to-medium">{meter(3)}Low to medium</span> weakest link' in doc
     assert '<details class="assumptions"><summary>Threat-model assumptions (2)</summary>' in doc
     assert doc.index('class="row overall"') < doc.index('<details class="assumptions">')
     # Both precede the folded description.
@@ -428,8 +430,10 @@ def test_assumptions_optional_for_low_and_nit():
 def test_likelihood_scale_is_exported_and_styled():
     doc = _report(meta=_META, findings=[_finding()])
     assert render.LIKELIHOODS == ("very-low", "low", "low-to-medium", "medium", "high")
+    # The meter carries the level; no per-level colours.
+    assert ".meter i.on" in doc
     for lk in render.LIKELIHOODS:
-        assert f".lk.{lk}" in doc
+        assert f".lk.{lk}" not in doc
 
 
 def test_one_column_and_prose_blocks():
@@ -532,7 +536,7 @@ def test_missing_priorities_raises():
 
 
 # ---------------------------------------------------------------------------
-# Layout: index, card order, folding, snippets, copy as comment.
+# Layout: index, card order, folding, snippets.
 # ---------------------------------------------------------------------------
 
 def test_index_lists_findings_by_severity_with_links():
@@ -610,22 +614,9 @@ def test_render_snippet_has_no_caption():
     assert "snip-cap" not in doc.split("</style>", 1)[1]
 
 
-def test_html_to_md_subset():
-    md = render._html_to_md(
-        '<p>Use <code>a &lt; b</code> and <b>stop</b>, see <a href="https://x">docs</a>.</p>'
-        "<ol><li>one</li><li>two</li></ol><ul><li>dot</li></ul><p>end</p>")
-    assert md == ("Use `a < b` and **stop**, see [docs](https://x).\n\n"
-                  "1. one\n2. two\n\n- dot\n\nend")
-
-
-def test_copy_as_comment_carries_bluf_location_impact_action():
-    doc = _report(findings=[_finding(bluf="Auth <code>bypass</code>")])
-    md = render._comment_md(_finding(bluf="Auth <code>bypass</code>"))
-    assert md == "**Auth `bypass`** (`lib/a.go:10`)\n\nusers see X\n\nact"
-    import html as _html
-    import json as _json
-    assert _html.escape(f"copy({_json.dumps(md)}, this)", quote=True) in doc
-    assert ">Copy as comment</button>" in doc
+def test_no_copy_as_comment():
+    doc = _report(findings=[_finding(bluf="B")])
+    assert "Copy as comment" not in doc
 
 
 def test_meta_is_one_line_with_short_head():

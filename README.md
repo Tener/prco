@@ -75,7 +75,7 @@ default.
 findings opens it; each finding card leads with its user impact, the
 recommended action and the validation properties it fails, with the
 evidence (description, repro, threat-model assumptions, code) folded
-below, and copies itself as a PR comment. Medium and above also rate
+below. Medium and above also rate
 their assumptions. A validation properties section, linked both ways with
 the findings, closes the report. The filename suffix lets several agents
 review one worktree in parallel.

@@ -94,8 +94,7 @@ finding ordered by severity (Blocker > High > Medium > Low > Nit);
 input order is preserved inside each severity. A card leads with the
 bottom line, impact, action, fails and likelihood; the description and
 repro fold under "Why" (folded for low and nit), the assumptions table
-and the snippets fold below it. Each card has a "Copy as comment"
-button with the finding as Markdown for the PR thread.
+and the snippets fold below it.
 
 from_file snippets are captioned path:start-end and linked to the file
 at the head commit; a snippet shown in an earlier finding renders as a
@@ -690,105 +689,131 @@ _LIKELIHOOD_LABEL = {
 }
 
 _REPORT_CSS = """
-:root { color-scheme: dark; }
+/* Design tokens. Every size, colour and gap below comes from here.
+   Type: four sizes (xs labels and chips, sm secondary text and code,
+   md body, lg finding titles) plus two heading sizes. Text: three
+   greys at fixed contrast on the card surface. Colour carries meaning
+   only: severity (the only filled chips), links, the impact callout,
+   expected/actual. */
+:root {
+    color-scheme: dark;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --fs-xs: 0.75rem;
+    --fs-sm: 0.875rem;
+    --fs-md: 1rem;
+    --fs-lg: 1.125rem;
+    --fs-h2: 1.375rem;
+    --fs-h1: 1.75rem;
+    --mono-scale: 0.9em;    /* monospace runs large; match the sans x-height */
+
+    --bg: #16191d;
+    --surface: #1d2126;
+    --inset: #14171a;       /* code, traces, diagrams, table heads */
+    --border: #333a42;
+    --text: #e6e9ee;
+    --text-2: #b4bdc7;      /* labels, table heads, notes, meta */
+    --text-3: #7d8792;      /* line numbers only */
+    --link: #6cb6ff;
+    --impact: #1abc9c;
+    --expected: #2e7d32;
+    --actual: #c0392b;
+    --sev-blocker: #e74c3c;
+    --sev-high: #e67e22;
+    --sev-medium: #f1c40f;
+    --sev-low: #3498db;
+    --sev-nit: #95a5a6;
+
+    --gap-1: 0.25rem;
+    --gap-2: 0.5rem;
+    --gap-3: 0.75rem;
+    --gap-4: 1rem;
+    --gap-5: 1.5rem;
+    --radius: 4px;
+}
+
 body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    line-height: 1.5;
-    /* One column, wide enough for tables, code and diagrams (80rem,
-       GitHub's content width); every block in a card shares its edges. */
+    font-family: var(--font-sans);
+    font-size: var(--fs-md);
+    line-height: 1.55;
     max-width: 80rem;
-    margin: 1.25rem auto;
-    padding: 0 1.5rem;
-    color: #d6dbe1;
-    background: #16191d;
+    margin: var(--gap-5) auto;
+    padding: 0 var(--gap-5);
+    color: var(--text);
+    background: var(--bg);
 }
-h1 { font-size: 1.6rem; margin: 0 0 0.25rem; }
+h1 { font-size: var(--fs-h1); margin: 0 0 var(--gap-1); line-height: 1.25; }
 h2 {
-    font-size: 1.3rem;
-    margin: 2.5rem 0 1rem;
-    border-bottom: 2px solid #2e343b;
-    padding-bottom: 0.25rem;
+    font-size: var(--fs-h2);
+    margin: 2.5rem 0 var(--gap-4);
+    padding-bottom: var(--gap-1);
+    border-bottom: 1px solid var(--border);
+    line-height: 1.3;
 }
-code, .mono {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-}
-a { color: #6cb6ff; }
+code, .mono { font-family: var(--font-mono); font-size: var(--mono-scale); }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+p { margin: 0 0 var(--gap-2); }
+p:last-child { margin-bottom: 0; }
 
-.meta { margin: 0 0 1.5rem; color: #98a2ad; font-size: 0.9rem; }
-.meta b { color: #d6dbe1; font-weight: 600; }
-.meta .sep { margin: 0 0.5rem; color: #4a525c; }
-
-/* Findings index: one row per finding, linked to its card. */
-.index {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.92rem;
-    margin-bottom: 1.5rem;
+/* The one label style: section names, row labels, fold summaries. */
+.section-label, details > summary, .impact-label {
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-2);
 }
-.index th, .index td {
-    padding: 0.35rem 0.6rem;
-    border-bottom: 1px solid #2e343b;
-    text-align: left;
-    vertical-align: baseline;
-}
-.index th { color: #98a2ad; font-weight: 600; }
-.index td.nw { white-space: nowrap; }
-.index td.loc { color: #9fb4c8; font-size: 0.85rem; overflow-wrap: anywhere; }
 
-/* Chips: one shape for severity, category, rule, likelihood and the
-   expected/actual tags. */
-.badge, .lk, .lbl {
+/* Chips: one shape. Severity is filled; everything else is outlined. */
+.badge, .lbl {
     display: inline-block;
-    padding: 0.05rem 0.45rem;
-    border-radius: 3px;
-    font-size: 0.72rem;
+    padding: 0.1rem 0.45rem;
+    border-radius: var(--radius);
+    font-family: var(--font-sans);
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    line-height: 1.4;
+    white-space: nowrap;
+    text-transform: uppercase;
+}
+.badge { border: 1px solid var(--border); color: var(--text-2); }
+.badge.cat, .badge.rule { text-transform: none; letter-spacing: 0; font-weight: 600; }
+.badge.blocker { background: var(--sev-blocker); border-color: var(--sev-blocker); color: #fff; }
+.badge.high    { background: var(--sev-high);    border-color: var(--sev-high);    color: #1a1a1a; }
+.badge.medium  { background: var(--sev-medium);  border-color: var(--sev-medium);  color: #1a1a1a; }
+.badge.low     { background: var(--sev-low);     border-color: var(--sev-low);     color: #fff; }
+.badge.nit     { background: var(--sev-nit);     border-color: var(--sev-nit);     color: #1a1a1a; }
+.lbl.exp { background: var(--expected); color: #fff; }
+.lbl.act { background: var(--actual); color: #fff; }
+
+/* Likelihood: a five-step meter plus its word, independent of colour. */
+.lk {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--gap-2);
+    font-size: var(--fs-sm);
     font-weight: 600;
-    letter-spacing: 0.02em;
+    color: var(--text);
     white-space: nowrap;
 }
-.badge, .lbl { text-transform: uppercase; }
-.badge { background: #2e343b; color: #d6dbe1; }
-.badge.blocker { background: #e74c3c; color: #fff; }
-.badge.high    { background: #e67e22; color: #1a1a1a; }
-.badge.medium  { background: #f1c40f; color: #1a1a1a; }
-.badge.low     { background: #3498db; color: #fff; }
-.badge.nit     { background: #95a5a6; color: #1a1a1a; }
-.badge.rule    { background: #a371d6; color: #1a1a1a; }
-.badge.cat     { background: #2e343b; color: #c3cad2; text-transform: none; }
+.meter { display: inline-flex; gap: 2px; }
+.meter i { width: 0.4rem; height: 0.75rem; border-radius: 1px; background: var(--border); }
+.meter i.on { background: var(--text); }
+.row.overall .lk { margin-right: var(--gap-3); }
 
-.finding {
-    border: 1px solid #2e343b;
-    border-left: 4px solid #6b7480;
-    border-radius: 4px;
-    padding: 1rem 1.25rem;
-    margin-bottom: 1.25rem;
-    background: #1d2126;
+button.copy {
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0 var(--gap-2);
+    font-family: var(--font-sans);
+    font-size: var(--fs-xs);
+    color: var(--text-2);
+    cursor: pointer;
 }
-.finding.blocker { border-left-color: #e74c3c; }
-.finding.high    { border-left-color: #e67e22; }
-.finding.medium  { border-left-color: #f1c40f; }
-.finding.low     { border-left-color: #3498db; }
-.finding.nit     { border-left-color: #95a5a6; }
-
-.finding-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem 0.6rem;
-    margin-bottom: 0.5rem;
-}
-.finding-head .spacer { flex: 1; }
-.finding-id { font-weight: 600; }
-.location { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #9fb4c8; }
-.location a { color: inherit; text-decoration: none; }
-.location a:hover { text-decoration: underline; }
-.bluf {
-    font-weight: 600;
-    font-size: 1.08rem;
-    color: #eef1f5;
-    margin: 0 0 0.6rem;
-}
-
+button.copy:hover { color: var(--text); background: var(--inset); }
 /* Text that copies itself on click (finding IDs). */
 button.copyable {
     background: none;
@@ -799,198 +824,173 @@ button.copyable {
     cursor: copy;
 }
 button.copyable:hover { text-decoration: underline dotted; }
-button.copyable.mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-.copy {
-    background: none;
-    border: 1px solid #3a414a;
-    border-radius: 3px;
-    padding: 0 0.4rem;
-    font-size: 0.7rem;
-    color: #98a2ad;
-    cursor: pointer;
-    font-family: inherit;
-}
-.copy:hover { background: #262c33; }
-.copy:active { background: #2e353d; }
-.copy.comment { font-size: 0.78rem; padding: 0.1rem 0.6rem; color: #d6dbe1; }
 
-.section { margin-top: 0.75rem; }
-.section-label {
-    font-weight: 600;
-    color: #98a2ad;
-    font-size: 0.8rem;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    margin-bottom: 0.25rem;
+.meta { margin: 0 0 var(--gap-5); font-size: var(--fs-sm); color: var(--text-2); }
+.meta b { color: var(--text); font-weight: 600; }
+.meta .sep { margin: 0 var(--gap-2); color: var(--text-3); }
+
+/* Tables: index, assumptions, properties share one look. */
+table.index, .assumptions table, table.props {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--fs-sm);
+    border: 1px solid var(--border);
 }
-.prose p { margin: 0 0 0.4rem; }
-.prose p:last-child { margin-bottom: 0; }
+.index th, .index td, .assumptions th, .assumptions td, .props th, .props td {
+    padding: var(--gap-2) var(--gap-3);
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top;
+}
+.index th, .assumptions th, .props thead th {
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-2);
+    background: var(--inset);
+}
+table.index { margin-bottom: var(--gap-5); }
+.index td { vertical-align: baseline; }
+.index td.nw { white-space: nowrap; }
+.index td.loc { color: var(--text-2); overflow-wrap: anywhere; }
+
+/* Finding card. */
+.finding {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--sev-nit);
+    border-radius: var(--radius);
+    padding: var(--gap-4) var(--gap-5);
+    margin-bottom: var(--gap-5);
+}
+.finding.blocker { border-left-color: var(--sev-blocker); }
+.finding.high    { border-left-color: var(--sev-high); }
+.finding.medium  { border-left-color: var(--sev-medium); }
+.finding.low     { border-left-color: var(--sev-low); }
+.finding.nit     { border-left-color: var(--sev-nit); }
+
+.finding-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-2);
+    margin-bottom: var(--gap-2);
+    font-size: var(--fs-sm);
+}
+.finding-head .finding-id { font-family: var(--font-mono); font-weight: 600; color: var(--text); }
+.location { font-family: var(--font-mono); color: var(--text-2); }
+.location a { color: inherit; }
+.bluf { font-size: var(--fs-lg); font-weight: 700; line-height: 1.35; margin: 0 0 var(--gap-3); }
+
+.impact {
+    margin: 0 0 var(--gap-3);
+    padding: var(--gap-3) var(--gap-4);
+    border-left: 3px solid var(--impact);
+    border-radius: 0 var(--radius) var(--radius) 0;
+    background: rgba(26, 188, 156, 0.08);
+}
+.impact > .impact-label { display: block; margin-bottom: var(--gap-1); color: var(--impact); }
 
 /* Labelled rows: action, fails, likelihood. */
 .row {
     display: grid;
-    grid-template-columns: 6.5rem 1fr;
-    gap: 0 0.75rem;
-    margin-top: 0.6rem;
+    grid-template-columns: 7rem 1fr;
+    gap: 0 var(--gap-3);
+    padding: var(--gap-2) 0;
+    border-top: 1px solid var(--border);
     align-items: baseline;
 }
 .row > .section-label { margin: 0; }
 .fails ul { list-style: none; margin: 0; padding: 0; }
-.fails li { margin: 0 0 0.15rem; }
-.fails a, .props a, .index a { color: #6cb6ff; text-decoration: none; }
-.fails a:hover, .props a:hover, .index a:hover { text-decoration: underline; }
-/* file:line references in text, linked to the head commit. */
-a.ref { color: #6cb6ff; text-decoration: none; }
-a.ref:hover { text-decoration: underline; }
+.fails li + li { margin-top: var(--gap-1); }
 
-/* User impact: a callout that reads apart from the severity palette. */
-.impact {
-    margin: 0 0 0.4rem;
-    padding: 0.6rem 0.9rem;
-    border-left: 4px solid #1abc9c;
-    border-radius: 0 4px 4px 0;
-    background: rgba(26, 188, 156, 0.10);
-    color: #e6f7f3;
-}
-.impact > .impact-label {
-    display: block;
-    margin-bottom: 0.25rem;
-    color: #1abc9c;
-    font-weight: 600;
-    font-size: 0.8rem;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-}
-.impact p { margin: 0.2rem 0; }
-.impact code { color: #d6dbe1; }
+.section { margin-top: var(--gap-3); }
+.section > .section-label { margin-bottom: var(--gap-1); }
 
-/* Folded evidence: why (description, repro), assumptions, code. */
-details { margin-top: 0.75rem; }
-details > summary {
-    cursor: pointer;
-    font-weight: 600;
-    color: #98a2ad;
-    font-size: 0.8rem;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-}
-details > summary:hover { color: #d6dbe1; }
-details > summary::marker { color: #6b7480; }
-details[open] > summary { margin-bottom: 0.4rem; }
+/* Folds: assumptions, why, code. */
+details { border-top: 1px solid var(--border); padding-top: var(--gap-2); margin-top: var(--gap-2); }
+details > summary { cursor: pointer; padding: var(--gap-1) 0; }
+details > summary:hover { color: var(--text); }
+details > summary::marker { color: var(--text-2); }
+details[open] > summary { margin-bottom: var(--gap-2); }
+details > .section:first-of-type { margin-top: 0; }
 
-.snip { margin-top: 0.6rem; }
-.snip:first-of-type { margin-top: 0; }
-.snip-cap {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 0.8rem;
-    color: #9fb4c8;
-    margin-bottom: 0.2rem;
-}
-.snip-cap a { color: inherit; text-decoration: none; }
-.snip-cap a:hover { text-decoration: underline; }
-.snip-ref { color: #98a2ad; font-size: 0.85rem; }
+.snip + .snip { margin-top: var(--gap-3); }
+.snip-cap { font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--text-2); margin-bottom: var(--gap-1); }
+.snip-cap a { color: inherit; }
+.snip-ref { font-size: var(--fs-sm); color: var(--text-2); }
 
 /* Scenario repro: numbered prose steps. */
 .trace {
-    border: 1px solid #2e343b;
-    border-radius: 3px;
-    background: #14171a;
-    padding: 0.6rem 0.9rem;
-    font-size: 0.92rem;
+    background: var(--inset);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: var(--gap-3) var(--gap-4);
 }
-.trace ol { margin: 0.1rem 0 0.1rem 1.5rem; padding: 0; }
-.trace ol ol { margin-top: 0.2rem; list-style: lower-alpha; }
-.trace li { margin: 0.25rem 0; }
-.trace li::marker { color: #98a2ad; font-weight: 600; }
-.trace code { font-size: 0.9em; color: #e6e9ee; }
-.trace .note { color: #98a2ad; margin-left: 0.5rem; }
-.trace .note code { color: #b8c0c9; }
-.trace-pre { margin: 0 0 0.4rem; color: #98a2ad; font-style: italic; }
+.trace ol { margin: 0 0 0 var(--gap-5); padding: 0; }
+.trace ol ol { margin-top: var(--gap-1); list-style: lower-alpha; }
+.trace li { margin: var(--gap-1) 0; }
+.trace li::marker { color: var(--text-2); font-weight: 600; }
+.trace .note { color: var(--text-2); margin-left: var(--gap-2); }
+.trace-pre { margin: 0 0 var(--gap-2); font-size: var(--fs-sm); color: var(--text-2); }
 .trace-outcome {
-    margin-top: 0.6rem;
-    padding-top: 0.5rem;
-    border-top: 1px solid #2e343b;
+    margin-top: var(--gap-3);
+    padding-top: var(--gap-3);
+    border-top: 1px solid var(--border);
     display: grid;
     grid-template-columns: max-content 1fr;
-    gap: 0.3rem 0.7rem;
+    gap: var(--gap-2) var(--gap-3);
     align-items: baseline;
 }
-.lbl.exp { background: #2e7d32; color: #fff; }
-.lbl.act { background: #c0392b; color: #fff; }
 
 /* Sequence diagram (inline SVG). */
 .seq {
-    border: 1px solid #2e343b;
-    border-radius: 3px;
-    background: #14171a;
+    background: var(--inset);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
     overflow-x: auto;
-    padding: 0.25rem;
+    padding: var(--gap-1);
 }
 /* Intrinsic size: a wide diagram scrolls inside its box rather than
    shrinking its text below readability. */
 .seq svg { display: block; }
-.seq-caption { margin: 0.3rem 0.5rem 0.2rem; color: #98a2ad; font-style: italic; font-size: 0.85rem; }
+.seq-caption { margin: var(--gap-1) var(--gap-2); font-size: var(--fs-sm); color: var(--text-2); }
 
-/* Threat-model assumptions table. */
-.assumptions table {
-    width: 100%;
-    border-collapse: collapse;
-    background: #1a1e23;
-    border: 1px solid #2e343b;
-    font-size: 0.92rem;
-}
-.assumptions th, .assumptions td {
-    padding: 0.45rem 0.65rem;
-    border-bottom: 1px solid #2e343b;
-    vertical-align: top;
-    text-align: left;
-}
-.assumptions th { color: #98a2ad; font-weight: 600; background: #20252b; text-transform: none; }
 .assumptions td:nth-child(2) { white-space: nowrap; }
-/* Likelihood: a neutral ramp, so it never reads as a severity. */
-.lk.very-low       { background: #2e343b; color: #98a2ad; }
-.lk.low            { background: #414953; color: #c3cad2; }
-.lk.low-to-medium  { background: #5a6470; color: #e6e9ee; }
-.lk.medium         { background: #8a95a2; color: #16191d; }
-.lk.high           { background: #c9d1da; color: #16191d; }
 
 /* Validation properties: one table, a header row per group. */
-.props {
-    width: 100%;
-    table-layout: fixed;
-    border-collapse: collapse;
-    background: #1a1e23;
-    border: 1px solid #2e343b;
-    font-size: 0.92rem;
-    margin-bottom: 1.25rem;
-}
+table.props { table-layout: fixed; margin-bottom: var(--gap-5); background: var(--surface); }
 .props col.c-id  { width: 3.5rem; }
 .props col.c-prop { width: 42%; }
 .props col.c-fby { width: 16rem; }
-.props th, .props td {
-    padding: 0.45rem 0.65rem;
-    border-bottom: 1px solid #2e343b;
-    vertical-align: top;
-    text-align: left;
+.props tr.group th {
+    font-size: var(--fs-sm);
+    font-weight: 700;
+    color: var(--text);
+    background: var(--bg);
 }
-.props thead th { color: #98a2ad; font-weight: 600; background: #20252b; }
-.props tr.group th { color: #eef1f5; font-weight: 600; background: #23292f; }
 /* One finding ID per line; break inside one only if it cannot fit. */
 .props td.fby a { display: block; overflow-wrap: anywhere; }
-.props td.none { color: #98a2ad; }
+.props td.none { color: var(--text-2); }
 
-.hl { font-size: 0.85rem; overflow-x: auto; border: 1px solid #2e343b; border-radius: 3px; background: #14171a; }
+.hl {
+    font-size: var(--fs-sm);
+    overflow-x: auto;
+    background: var(--inset);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+.hl pre { font-family: var(--font-mono); font-size: var(--mono-scale); margin: 0; padding: var(--gap-2) var(--gap-3); line-height: 1.5; }
 .hl table { border-spacing: 0; width: 100%; }
 .hl td { padding: 0; vertical-align: top; }
 .hl .linenos {
-    color: #6b7480;
+    color: var(--text-3);
     text-align: right;
     user-select: none;
-    padding: 0.5em 0.6em;
-    border-right: 1px solid #2e343b;
-    background: #181c20;
+    border-right: 1px solid var(--border);
+    background: var(--surface);
 }
-.hl pre { margin: 0; padding: 0.5em 0.75em; }
 """
 
 _REPORT_JS = """
@@ -1022,10 +1022,9 @@ def _copy_attr(value: str) -> str:
     return html.escape(f"copy({js_arg}, this)", quote=True)
 
 
-def _copy_btn(value: str, label: str = "Copy", cls: str = "copy") -> str:
-    """A small button that writes `value` to the clipboard."""
-    return (f'<button class="{cls}" type="button" '
-            f'onclick="{_copy_attr(value)}">{html.escape(label)}</button>')
+def _copy_btn(value: str) -> str:
+    """A small Copy button that writes `value` to the clipboard."""
+    return f'<button class="copy" type="button" onclick="{_copy_attr(value)}">Copy</button>'
 
 
 def _copyable(value: str, cls: str) -> str:
@@ -1101,36 +1100,6 @@ def _link_refs(doc: str, ctx) -> str:
     return "".join(out)
 
 
-def _html_to_md(fragment) -> str:
-    """Markdown for the small HTML subset findings use, for PR comments."""
-    s = str(fragment)
-    s = re.sub(r"<code>(.*?)</code>", r"`\1`", s, flags=re.S)
-    s = re.sub(r"<(b|strong)>(.*?)</\1>", r"**\2**", s, flags=re.S)
-    s = re.sub(r"<(i|em)>(.*?)</\1>", r"*\2*", s, flags=re.S)
-    s = re.sub(r'<a\s[^>]*href="([^"]*)"[^>]*>(.*?)</a>', r"[\2](\1)", s, flags=re.S)
-
-    def ordered(m):
-        items = re.findall(r"<li[^>]*>(.*?)</li>", m.group(1), flags=re.S)
-        return "\n" + "".join(f"{i}. {t.strip()}\n" for i, t in enumerate(items, 1)) + "\n"
-
-    s = re.sub(r"<ol[^>]*>(.*?)</ol>", ordered, s, flags=re.S)
-    s = re.sub(r"<li[^>]*>", "\n- ", s)
-    s = re.sub(r"<br\s*/?>", "\n", s)
-    s = re.sub(r"</(p|ul|div)>", "\n\n", s)
-    s = re.sub(r"<[^>]+>", "", s)
-    s = html.unescape(s)
-    s = re.sub(r"[ \t]+\n", "\n", s)
-    s = re.sub(r"\n{3,}", "\n\n", s)
-    return s.strip()
-
-
-def _comment_md(f: dict) -> str:
-    """The finding as a PR comment: bottom line, location, impact, action."""
-    loc = f"`{f['location']}`"
-    head = f"**{_html_to_md(f['bluf'])}** ({loc})" if f.get("bluf") else loc
-    return "\n\n".join(p for p in (head, _html_to_md(f["impact"]), _html_to_md(f["action"])) if p)
-
-
 def _render_meta(meta: dict) -> str:
     pr = meta["pr"]
     url = meta["url"]
@@ -1152,7 +1121,11 @@ def _likelihood_badge(value, fid) -> str:
         raise ValueError(
             f"unknown likelihood {value!r} in finding {fid!r}; "
             f"expected one of {', '.join(LIKELIHOODS)}")
-    return f'<span class="lk {key}">{_LIKELIHOOD_LABEL[key]}</span>'
+    level = LIKELIHOODS.index(key) + 1
+    meter = "".join('<i class="on"></i>' if i < level else "<i></i>"
+                    for i in range(len(LIKELIHOODS)))
+    return (f'<span class="lk {key}"><span class="meter" aria-hidden="true">{meter}</span>'
+            f'{_LIKELIHOOD_LABEL[key]}</span>')
 
 
 def _render_assumptions(a, fid) -> str:
@@ -1355,8 +1328,6 @@ def _render_finding(f: dict, ctx: dict) -> str:
         f'{"".join(badges)}'
         f'{_location_html(f["location"], ctx)}'
         f'{_copy_btn(f["location"])}'
-        f'<span class="spacer"></span>'
-        f'{_copy_btn(_comment_md(f), "Copy as comment", "copy comment")}'
         f'</div>'
     )
     bluf_html = f'<div class="bluf">{f["bluf"]}</div>' if f.get("bluf") else ""
