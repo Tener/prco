@@ -137,7 +137,7 @@ def test_trace_rejects_empty_and_malformed():
 
 
 def test_trace_css_present_in_report():
-    doc = render.render_report(meta=_META, findings=[_finding(repro=render.render_trace(["s"]))])
+    doc = _report(meta=_META, findings=[_finding(repro=render.render_trace(["s"]))])
     assert ".trace ol" in doc
     assert ".lbl.exp" in doc
     assert 'class="trace"' in doc
@@ -218,7 +218,7 @@ def test_sequence_marker_ids_unique_per_diagram():
 
 
 def test_sequence_in_report_stays_self_contained():
-    doc = render.render_report(meta=_META, findings=[_finding(
+    doc = _report(meta=_META, findings=[_finding(
         repro=render.render_sequence(["a", "b"], [("msg", "a", "b", "x")]))])
     assert 'class="seq"' in doc
     assert "<link" not in doc
@@ -252,6 +252,7 @@ def _finding(**over):
         "assumptions": _ASSUMPTIONS,
         "action": "<p>act</p>",
         "snippets": [render.render_snippet("x := 1", lexer="go", first_line=10)],
+        "fails": [("S1", "both replicas install")],
     }
     f.update(over)
     return f
@@ -265,9 +266,28 @@ _ASSUMPTIONS = {
     "overall": ("low-to-medium", "weakest link is the admin action"),
 }
 
+_PROPERTIES = [
+    ("Safety", [
+        {"id": "S1", "title": "Single owner", "statement": "One install in flight.",
+         "validate": "Race two replicas."},
+        {"id": "S2", "title": "No reinstall", "statement": "Joined agents stay.",
+         "validate": "Empty-store scenario test."},
+    ]),
+    ("Liveness", [
+        {"id": "L1", "title": "No stuck states", "statement": "Every state exits.",
+         "validate": "Simulator with crashes."},
+    ]),
+]
+
+_PRIORITIES = "<ol><li>A state-machine model</li></ol>"
+
+
+def _report(meta=_META, findings=(), properties=_PROPERTIES, priorities=_PRIORITIES):
+    return render.render_report(meta, list(findings), properties, priorities)
+
 
 def test_render_report_smoke():
-    doc = render.render_report(
+    doc = _report(
         meta={
             "reviewer": "test-model",
             "generated": "2026-06-10T00:00:00+00:00",
@@ -290,7 +310,7 @@ def test_render_report_smoke():
 
 
 def test_finding_renders_bluf_before_description():
-    doc = render.render_report(
+    doc = _report(
         meta=_META,
         findings=[_finding(bluf="Auth bypass: Authorize never checks ctx")],
     )
@@ -301,12 +321,12 @@ def test_finding_renders_bluf_before_description():
 
 
 def test_finding_without_bluf_omits_it():
-    doc = render.render_report(meta=_META, findings=[_finding()])
+    doc = _report(meta=_META, findings=[_finding()])
     assert 'class="bluf"' not in doc
 
 
 def test_finding_renders_minimal_repro_section():
-    doc = render.render_report(
+    doc = _report(
         meta=_META,
         findings=[_finding(repro="<ol><li>call Authorize(nil)</li></ol>")],
     )
@@ -315,7 +335,7 @@ def test_finding_renders_minimal_repro_section():
 
 
 def test_finding_without_repro_omits_section():
-    doc = render.render_report(meta=_META, findings=[_finding()])
+    doc = _report(meta=_META, findings=[_finding()])
     assert "Minimal repro" not in doc
 
 
@@ -324,7 +344,7 @@ def test_finding_without_repro_omits_section():
 # ---------------------------------------------------------------------------
 
 def test_impact_renders_between_bluf_and_description():
-    doc = render.render_report(
+    doc = _report(
         meta=_META,
         findings=[_finding(bluf="Auth bypass", impact="<p>every login is refused</p>")],
     )
@@ -338,7 +358,7 @@ def test_missing_impact_raises():
     import pytest
     for bad in ({"impact": None}, {"impact": ""}, {"impact": "   "}):
         with pytest.raises(ValueError, match="impact"):
-            render.render_report(meta=_META, findings=[_finding(**bad)])
+            _report(meta=_META, findings=[_finding(**bad)])
 
 
 def test_finding_without_impact_key_raises():
@@ -346,11 +366,11 @@ def test_finding_without_impact_key_raises():
     f = _finding()
     del f["impact"]
     with pytest.raises(ValueError, match="impact"):
-        render.render_report(meta=_META, findings=[f])
+        _report(meta=_META, findings=[f])
 
 
 def test_assumptions_table_renders_rows_and_overall():
-    doc = render.render_report(meta=_META, findings=[_finding()])
+    doc = _report(meta=_META, findings=[_finding()])
     assert 'class="assumptions"' in doc
     assert "Threat-model assumptions" in doc
     assert "An admin repoints the app" in doc
@@ -365,7 +385,7 @@ def test_assumptions_table_renders_rows_and_overall():
 
 
 def test_assumptions_table_precedes_repro():
-    doc = render.render_report(meta=_META, findings=[_finding(repro="<p>rp</p>")])
+    doc = _report(meta=_META, findings=[_finding(repro="<p>rp</p>")])
     assert doc.index('class="assumptions"') < doc.index("Minimal repro")
 
 
@@ -373,59 +393,138 @@ def test_unknown_likelihood_raises():
     import pytest
     bad = {"rows": [("a", "probably", "b")], "overall": ("low", "x")}
     with pytest.raises(ValueError, match="unknown likelihood 'probably'"):
-        render.render_report(meta=_META, findings=[_finding(assumptions=bad)])
+        _report(meta=_META, findings=[_finding(assumptions=bad)])
     bad = {"rows": [("a", "low", "b")], "overall": ("certain", "x")}
     with pytest.raises(ValueError, match="unknown likelihood 'certain'"):
-        render.render_report(meta=_META, findings=[_finding(assumptions=bad)])
+        _report(meta=_META, findings=[_finding(assumptions=bad)])
 
 
 def test_malformed_assumptions_raise():
     import pytest
     with pytest.raises(ValueError, match="rows is empty"):
-        render.render_report(meta=_META, findings=[_finding(assumptions={"rows": [], "overall": ("low", "x")})])
+        _report(meta=_META, findings=[_finding(assumptions={"rows": [], "overall": ("low", "x")})])
     with pytest.raises(ValueError, match="assumption, likelihood, rationale"):
-        render.render_report(meta=_META, findings=[_finding(assumptions={"rows": [("a", "low")], "overall": ("low", "x")})])
+        _report(meta=_META, findings=[_finding(assumptions={"rows": [("a", "low")], "overall": ("low", "x")})])
     with pytest.raises(ValueError, match="overall"):
-        render.render_report(meta=_META, findings=[_finding(assumptions={"rows": [("a", "low", "b")]})])
+        _report(meta=_META, findings=[_finding(assumptions={"rows": [("a", "low", "b")]})])
 
 
 def test_assumptions_required_for_medium_and_above():
     import pytest
     for sev in ("blocker", "high", "medium"):
         with pytest.raises(ValueError, match="assumptions"):
-            render.render_report(meta=_META, findings=[_finding(severity=sev, assumptions=None)])
+            _report(meta=_META, findings=[_finding(severity=sev, assumptions=None)])
 
 
 def test_assumptions_optional_for_low_and_nit():
     for sev in ("low", "nit"):
-        doc = render.render_report(meta=_META, findings=[_finding(severity=sev, assumptions=None)])
+        doc = _report(meta=_META, findings=[_finding(severity=sev, assumptions=None)])
         assert 'class="assumptions"' not in doc
         assert "users see X" in doc  # impact still mandatory and rendered
 
 
 def test_likelihood_scale_is_exported_and_styled():
-    doc = render.render_report(meta=_META, findings=[_finding()])
+    doc = _report(meta=_META, findings=[_finding()])
     assert render.LIKELIHOODS == ("very-low", "low", "low-to-medium", "medium", "high")
     for lk in render.LIKELIHOODS:
         assert f".lk.{lk}" in doc
 
 
 def test_two_tier_width_prose_capped_container_wide():
-    doc = render.render_report(meta=_META, findings=[_finding()])
+    doc = _report(meta=_META, findings=[_finding()])
     assert "max-width: 80rem" in doc
     # One shared edge and size for all text blocks, including the table.
-    assert ".prose, .impact, .bluf, .assumptions table {" in doc
+    assert ".prose, .impact, .bluf, .fails, .assumptions table {" in doc
     assert "max-width: var(--text-width);" in doc
     assert "font-size: var(--text-size);" in doc
-    # Description and action are prose; snippets and tables are not wrapped.
+    # Description, action and priorities are prose; snippets and tables are not wrapped.
     assert '<div class="prose"><p>desc</p></div>' in doc
     assert '<div class="prose"><p>act</p></div>' in doc
-    assert doc.count('class="prose"') == 2
+    assert doc.count('class="prose"') == 3
 
 
 def test_report_mandates_dark_theme():
-    doc = render.render_report(meta=_META, findings=[_finding()])
+    doc = _report(meta=_META, findings=[_finding()])
     # Dark is mandated, not merely offered: the OS light preference is
     # overridden and no light color-scheme survives anywhere.
     assert "color-scheme: dark" in doc
     assert "color-scheme: light" not in doc
+
+
+# ---------------------------------------------------------------------------
+# Validation properties.
+# ---------------------------------------------------------------------------
+
+def test_finding_fails_list_links_to_properties():
+    doc = _report(findings=[_finding(fails=[("S1", "both replicas install"),
+                                             ("L1", "record stays IN_PROGRESS")])])
+    assert 'class="section fails"' in doc
+    assert '<a href="#prop-S1"><b class="mono">S1</b> Single owner</a>: both replicas install' in doc
+    assert '<a href="#prop-L1">' in doc
+    # Classifies the failure right after the impact, before the mechanism.
+    assert doc.index('class="impact"') < doc.index('class="section fails"') < doc.index(">Description<")
+
+
+def test_properties_section_links_back_to_findings():
+    doc = _report(findings=[_finding(), _finding(id="2-other", fails=[("S1", "x"), ("S2", "y")])])
+    assert '<h2 id="validation-properties">Validation properties</h2>' in doc
+    assert "<h3>Safety</h3>" in doc and "<h3>Liveness</h3>" in doc
+    s1 = doc[doc.index('<tr id="prop-S1">'):]
+    s1 = s1[:s1.index("</tr>")]
+    assert '<a class="mono" href="#1-test-finding">1-test-finding</a>, ' \
+           '<a class="mono" href="#2-other">2-other</a>' in s1
+    # A property no finding fails is a test target, not an error.
+    l1 = doc[doc.index('<tr id="prop-L1">'):]
+    assert l1[:l1.index("</tr>")].endswith('<td class="none">—</td>')
+    # Section follows the findings and closes with the priorities.
+    assert doc.index('id="1-test-finding"') < doc.index('id="validation-properties"')
+    assert doc.index('id="validation-properties"') < doc.index(">Validation priorities<")
+    assert "A state-machine model" in doc
+
+
+def test_properties_section_rendered_without_findings():
+    doc = _report(findings=[])
+    assert "No findings." in doc
+    assert 'id="validation-properties"' in doc
+
+
+def test_finding_without_fails_raises():
+    import pytest
+    for bad in ({"fails": None}, {"fails": []}):
+        with pytest.raises(ValueError, match="fails no validation property"):
+            _report(findings=[_finding(**bad)])
+    f = _finding()
+    del f["fails"]
+    with pytest.raises(ValueError, match="fails no validation property"):
+        _report(findings=[f])
+
+
+def test_fails_unknown_or_malformed_raises():
+    import pytest
+    with pytest.raises(ValueError, match="unknown property 'X9'"):
+        _report(findings=[_finding(fails=[("X9", "x")])])
+    with pytest.raises(ValueError, match="property_id, how"):
+        _report(findings=[_finding(fails=[("S1",)])])
+
+
+def test_malformed_properties_raise():
+    import pytest
+    prop = {"id": "S1", "title": "t", "statement": "s", "validate": "v"}
+    with pytest.raises(ValueError, match="properties is empty"):
+        _report(properties=[])
+    with pytest.raises(ValueError, match="group 'Safety' is empty"):
+        _report(properties=[("Safety", [])])
+    with pytest.raises(ValueError, match=r"\(name, \[property"):
+        _report(properties=[("Safety",)])
+    with pytest.raises(ValueError, match="duplicate property id 'S1'"):
+        _report(properties=[("Safety", [prop]), ("Other", [prop])])
+    for key in ("id", "title", "statement", "validate"):
+        with pytest.raises(ValueError, match=f"has no {key}"):
+            _report(properties=[("Safety", [{**prop, key: " "}])])
+
+
+def test_missing_priorities_raises():
+    import pytest
+    for bad in (None, "", "  "):
+        with pytest.raises(ValueError, match="priorities"):
+            _report(findings=[_finding()], priorities=bad)

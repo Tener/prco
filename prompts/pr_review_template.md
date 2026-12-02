@@ -15,7 +15,7 @@ Files placed alongside the source by `prco`:
                     compat claims. Claims to verify, not facts.
   PR_COMMENTS.json  Existing reviews, inline review comments, and
                     issue comments. DO NOT OPEN until step 6.
-  PR_RENDER.py      Stdlib HTML helpers for step 8's report.
+  PR_RENDER.py      Stdlib HTML helpers for step 11's report.
   WORKTREE_REMOVE.sh  Tool cleanup. Ignore.
 
 Parallel agents may be reviewing this PR from this same worktree.
@@ -183,6 +183,7 @@ R3 - proto-critical-extension-required
      two parts:
        bluf         the problem, in a handful of words;
        impact       the consequence for the affected person;
+       fails        the validation properties it violates (step 10);
        description  the mechanism: why the code behaves this way;
        assumptions  the preconditions and their likelihood;
        repro        how to observe it;
@@ -212,51 +213,129 @@ R3 - proto-critical-extension-required
        (a) original observations from step 5,
        (b) new issues discovered during step 6,
        (c) prior concerns you confirm still open,
-       (d) prior concerns you believe resolved (state evidence).
+       (d) prior concerns you believe resolved (state evidence),
+       (e) new issues discovered during step 10.
 
      Category (d) entries are noise for the reader. Keep them in
      the generator's data for the audit trail but filter them out
      before rendering; the report carries only open findings.
 
-     Then, for every remaining finding, add two things:
+  8. User impact. For every open finding, one paragraph in the
+     affected person's terms: what they see, what they can and
+     cannot do about it, and who they are (end user running tsh,
+     cluster admin, MCP client author). Never a restatement of
+     the code or of the bluf, and no overlap with the
+     description: impact is the consequence, description is the
+     mechanism. "Requests fail" is not impact; "the user is told
+     to run X, runs it, and nothing changes" is. For a finding
+     with no live effect, say so in one sentence and name the
+     future change that would make it bite.
 
-     7a. User impact. One paragraph in the affected person's terms:
-         what they see, what they can and cannot do about it, and
-         who they are (end user running tsh, cluster admin, MCP
-         client author). Never a restatement of the code or of the
-         bluf, and no overlap with the description: impact is the
-         consequence, description is the mechanism. "Requests
-         fail" is not impact; "the user is told to run X, runs it,
-         and nothing changes" is. For a finding with no live
-         effect, say so in one sentence and name the future change
-         that would make it bite.
+  9. Threat-model assumptions. Every finding rests on unstated
+     preconditions: an actor with certain rights, a timing
+     window, a client behaviour, a provider default, a user
+     sequence, a deployment topology. For every open finding,
+     list them explicitly, one row each, and rate each row's
+     likelihood on the fixed scale very-low / low /
+     low-to-medium / medium / high with a one-line rationale.
+     Close with a combined likelihood: the chain is only as
+     likely as its weakest necessary link, so pick the least
+     likely necessary row and say why.
+     Likelihood and severity are separate judgments; a
+     high-severity, low-likelihood finding is a legitimate
+     outcome and the table is where that split is made visible.
+     Facts you verified (e.g. "the server never checks X")
+     belong in the table too, rated high, with the rationale
+     starting "Verified:" and naming where. No sentence about
+     why the row is listed.
+     For non-security findings the same table applies with
+     "assumption" read as "precondition for the failure to
+     occur": input shape, payload size, timing, user sequence,
+     version skew. Same shape, different vocabulary.
+     Source these rows from the argument-decomposition residual
+     register and the invariant matrix from step 3; a leaf you
+     could not support or an unknown matrix cell is an
+     assumption row waiting to be rated.
 
-     7b. Threat-model assumptions. Every finding rests on unstated
-         preconditions: an actor with certain rights, a timing
-         window, a client behaviour, a provider default, a user
-         sequence, a deployment topology. List them explicitly,
-         one row each, and rate each row's likelihood on the fixed
-         scale very-low / low / low-to-medium / medium / high with
-         a one-line rationale. Close with a combined likelihood:
-         the chain is only as likely as its weakest necessary link,
-         so pick the least likely necessary row and say why.
-         Likelihood and severity are separate judgments; a
-         high-severity, low-likelihood finding is a legitimate
-         outcome and the table is where that split is made visible.
-         Facts you verified (e.g. "the server never checks X")
-         belong in the table too, rated high, with the rationale
-         starting "Verified:" and naming where. No sentence about
-         why the row is listed.
-         For non-security findings the same table applies with
-         "assumption" read as "precondition for the failure to
-         occur": input shape, payload size, timing, user sequence,
-         version skew. Same shape, different vocabulary.
-         Source these rows from the argument-decomposition
-         residual register and the invariant matrix from step 3;
-         a leaf you could not support or an unknown matrix cell is
-         an assumption row waiting to be rated.
+ 10. Validation properties. Set the findings aside and reframe
+     the problem: you are writing the validation plan for an
+     implementation of this change, or for a later iteration of
+     it that fixes the observed faults. What properties would
+     you want to see satisfied? Derive them fresh from that
+     angle, not from the step-3 invariant matrix or the argument
+     tree; the point is a second way of thinking about the
+     system, and it only works if it is not the first one
+     restated.
 
-  8. Produce PR_REVIEW_REPORT.<suffix>.html in this worktree via
+     Each property gets an ID, a short title, a one-sentence
+     statement of what must hold, and how to validate it: the
+     concrete kind of evidence (a model check, a simulator, a
+     fault-injection test, a table-driven test, an upgrade test
+     against an existing fleet, a load test, a doc review), not
+     "add tests".
+
+     Group the properties. Choose the groups that fit the
+     system; rename, merge, split, or invent them freely. For
+     inspiration, not a checklist:
+       - safety: nothing bad happens (no double action, no lost
+         or duplicated work, no wrong target);
+       - liveness and progress: every state is eventually left,
+         retries converge, nothing starves;
+       - concurrency and ordering: races, interleavings, crash
+         at every write boundary, exclusive transitions;
+       - consistency: caches, replicas, derived state, clock
+         skew, read-your-writes;
+       - integrity and validity: what the server rejects,
+         canonical forms, round trips, spec/status coherence;
+       - idempotency and replay: duplicate delivery, restarts
+         mid-operation, retried requests;
+       - durability and recovery: data that survives crashes,
+         expiry, deletion, backup and restore;
+       - authorization and isolation: who may act, tenant and
+         scope boundaries, privilege of every writer;
+       - confidentiality and privacy: what is stored, logged or
+         returned, and to whom;
+       - authenticity and attribution: proof of who did what,
+         audit trail, non-repudiation;
+       - compatibility and version skew: old and new peers, wire
+         and storage formats in both directions;
+       - upgrade, rollout and rollback: first deployment onto an
+         existing fleet, partial rollout, downgrade;
+       - failure handling and degradation: partial failures,
+         timeouts, throttling, dependency outages, fail-closed
+         versus fail-open;
+       - resource bounds: memory, storage, item and request
+         sizes, fan-out, unbounded growth;
+       - load, scale and cost: steady-state and burst load,
+         cloud API quotas and spend;
+       - observability and operability: what an operator can
+         see, diagnose and fix; configuration footguns;
+       - usability: what the affected person sees and can do;
+       - API and contract clarity: documented semantics, error
+         contracts, defaults;
+       - documentation and spec completeness: what the design
+         leaves undefined.
+     Give each group an ID prefix (S1, L1, C1, ...) so IDs read
+     as the kind of failure.
+
+     Then map every open finding to the properties it fails,
+     each with one clause on how. The mapping must be total: a
+     finding that fails no property means the list is missing
+     one; add the property rather than stretching an existing
+     one to cover it.
+
+     Then check the other direction. For each property no
+     finding fails, check whether the change satisfies it. A
+     violation is a new finding, category (e): give it an ID per
+     step 7, impact and assumptions per steps 8 and 9, and map
+     it to the property. A property the change satisfies, or
+     that only an implementation can settle, stays as a test
+     target.
+
+     Close with validation priorities: the few efforts that
+     would cover the most properties, and why.
+
+ 11. Produce PR_REVIEW_REPORT.<suffix>.html in this worktree via
      the PR_RENDER.py helper (already in the worktree; stdlib
      only, no third-party packages). Write a generator script
      alongside it and run:
@@ -282,7 +361,8 @@ R3 - proto-critical-extension-required
          Events are ("msg", src, dst, label[, kind]) with kind
          call / reply / danger / fail, ("note", who, text), and
          ("mark", text) for a time divider.
-       render_report(meta, findings) -- the full document.
+       render_report(meta, findings, properties, priorities) --
+         the full document.
 
      meta fields:
        reviewer     model name and version as you know yourself;
@@ -295,11 +375,12 @@ R3 - proto-critical-extension-required
 
      Each finding: id (kebab-case, see step 7), severity
      (blocker/high/medium/low/nit), location (file:line),
-     category (a/b/c from step 7), rule (R1/R2/R3 or None),
-     bluf (few-word bottom line), impact (HTML, step 7a),
-     description (HTML), assumptions (step 7b, see below),
-     repro (HTML), action (HTML), and snippets (list of
-     pre-rendered blocks from from_file / render_snippet).
+     category (a/b/c/e from step 7), rule (R1/R2/R3 or None),
+     bluf (few-word bottom line), impact (HTML, step 8),
+     description (HTML), assumptions (step 9, see below),
+     repro (HTML), action (HTML), snippets (list of
+     pre-rendered blocks from from_file / render_snippet), and
+     fails (step 10, see below).
 
      impact is required on every finding; the renderer refuses a
      finding without one. assumptions is required for blocker,
@@ -317,6 +398,29 @@ R3 - proto-critical-extension-required
      low-to-medium, medium, high. Anything else raises. The
      renderer draws the callout and the table; do not inject CSS
      or build the table by hand.
+
+     properties, fails and priorities carry step 10, and all
+     three are required:
+
+         properties=[
+             ("<group name>", [
+                 {{"id": "S1", "title": "<title>",
+                  "statement": "<HTML>", "validate": "<HTML>"}},
+                 ...
+             ]),
+             ...
+         ],
+         priorities="<HTML>",
+
+     and on each finding
+
+         "fails": [("<property id>", "<how, HTML>"), ...],
+
+     Property IDs are unique across groups. The renderer raises
+     on an empty fails or an unknown ID, links each finding to
+     its properties, and renders the properties section after
+     the findings with a "Failed by" column linking back. Do not
+     build that section or its links by hand.
 
      bluf leads every finding -- the bottom line in a handful of
      words, e.g. "Auth bypass: ctx never checked". Name the
@@ -357,6 +461,6 @@ R3 - proto-critical-extension-required
      demonstrated; omit the field (rather than padding it) only
      when the finding is genuinely too abstract to codify.
 
-  9. Open the finished report in the browser:
+ 12. Open the finished report in the browser:
 
          open PR_REVIEW_REPORT.<suffix>.html

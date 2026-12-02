@@ -70,6 +70,7 @@ default.
 ## The report
 
 `PR_REVIEW_REPORT.<model>.<ts>.html`: self-contained, grouped by severity.
-Each finding states its user impact; medium and above also list rated
-threat-model assumptions. The filename suffix lets several agents review one
-worktree in parallel.
+Each finding states its user impact and the validation properties it fails;
+medium and above also list rated threat-model assumptions. A validation
+properties section, linked both ways with the findings, closes the report. The
+filename suffix lets several agents review one worktree in parallel.

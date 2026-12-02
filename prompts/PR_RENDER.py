@@ -31,7 +31,7 @@ Typical usage:
                 "id":          "1-null-deref",
                 "severity":    "high",          # blocker|high|medium|low|nit
                 "location":    "lib/srv/db/common/auth.go:1119-1148",
-                "category":    "a",             # a|b|c|d from step 7
+                "category":    "a",             # a|b|c|d|e from step 7
                 "rule":        "R2",            # or None
                 "bluf":        "Helper drops the invariant",  # few-word bottom line
                 # Required. What the affected person sees and can(not) do,
@@ -69,13 +69,31 @@ Typical usage:
                 ),
                 "action":      "<p>State the invariant ...</p>",
                 "snippets":    [snippet],
+                # Required. The validation properties this finding fails,
+                # each with how it fails them (HTML, one clause).
+                "fails":       [("S1", "two replicas both refresh the token")],
             },
         ],
+        # Required. Validation properties in groups; IDs are unique
+        # across all groups. Each group is (name, [property, ...]).
+        properties=[
+            ("Safety", [
+                {"id":        "S1",
+                 "title":     "Single refresher",
+                 "statement": "At most one refresh per token is in flight.",
+                 "validate":  "Concurrency test racing two refreshes."},
+            ]),
+        ],
+        # Required. Which few validation efforts carry most of the weight.
+        priorities="<ol><li>A model of the refresh state machine ...</li></ol>",
     )
     open("PR_REVIEW_REPORT.<suffix>.html", "w").write(html_doc)
 
 Findings are grouped by severity (Blocker > High > Medium > Low >
 Nit) in the document; input order is preserved inside each group.
+Each finding links to the properties it fails; the properties
+section after the findings links back from each property to the
+findings that fail it.
 
 Likelihood scale (LIKELIHOODS): very-low, low, low-to-medium, medium,
 high. Any other value raises. Likelihood and severity are separate
@@ -752,7 +770,7 @@ a { color: #6cb6ff; }
    table) shares one right edge and one font size so the eye scans a
    single column; code snippets and diagrams span the whole card. */
 :root { --text-width: 120ch; --text-size: 0.95rem; }
-.prose, .impact, .bluf, .assumptions table {
+.prose, .impact, .bluf, .fails, .assumptions table {
     max-width: var(--text-width);
     font-size: var(--text-size);
 }
@@ -873,6 +891,29 @@ a { color: #6cb6ff; }
 .lk.medium         { background: #c9a227; color: #1a1e23; }
 .lk.high           { background: #d35400; }
 
+/* Validation properties: per-finding "Fails" list and the section tables. */
+.fails ul { margin: 0.1rem 0 0 1.2rem; padding: 0; }
+.fails li { margin: 0.15rem 0; }
+.fails a, .props a { color: inherit; }
+.props { margin-bottom: 1.25rem; }
+.props h3 { font-size: 1.05rem; margin: 1.25rem 0 0.5rem; }
+.props table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #1a1e23;
+    border: 1px solid #2e343b;
+    font-size: 0.92rem;
+}
+.props th, .props td {
+    padding: 0.45rem 0.65rem;
+    border-bottom: 1px solid #2e343b;
+    vertical-align: top;
+    text-align: left;
+}
+.props th { color: #98a2ad; font-weight: 600; background: #20252b; }
+.props td.pid { white-space: nowrap; }
+.props td.none { color: #98a2ad; }
+
 .hl { font-size: 0.85rem; overflow-x: auto; border: 1px solid #2e343b; border-radius: 3px; background: #14171a; }
 .hl table { border-spacing: 0; width: 100%; }
 .hl td { padding: 0; vertical-align: top; }
@@ -963,7 +1004,82 @@ def _render_assumptions(a, fid) -> str:
     )
 
 
-def _render_finding(f: dict) -> str:
+def _index_properties(properties) -> dict:
+    """Validate the property groups; return {id: property}."""
+    if not properties:
+        raise ValueError("properties is empty; every report carries validation properties")
+    index = {}
+    for group in properties:
+        if len(group) != 2:
+            raise ValueError(f"property group must be (name, [property, ...]); got {group!r}")
+        name, props = group
+        if not props:
+            raise ValueError(f"property group {name!r} is empty")
+        for p in props:
+            for key in ("id", "title", "statement", "validate"):
+                if not str(p.get(key) or "").strip():
+                    raise ValueError(f"property in group {name!r} has no {key}: {p!r}")
+            if p["id"] in index:
+                raise ValueError(f"duplicate property id {p['id']!r}")
+            index[p["id"]] = p
+    return index
+
+
+def _render_fails(f, props) -> str:
+    """The finding's "Fails" list, linking each property by anchor."""
+    fid = f.get("id")
+    fails = f.get("fails")
+    if not fails:
+        raise ValueError(
+            f"finding {fid!r} fails no validation property; the property "
+            f"list is missing the one it violates")
+    items = []
+    for entry in fails:
+        if len(entry) != 2:
+            raise ValueError(f"fails entry must be (property_id, how) in finding {fid!r}: {entry!r}")
+        pid, how = entry
+        if pid not in props:
+            raise ValueError(f"finding {fid!r} fails unknown property {pid!r}")
+        anchor = html.escape(f"prop-{pid}", quote=True)
+        items.append(f'<li><a href="#{anchor}"><b class="mono">{html.escape(pid)}</b> '
+                     f'{props[pid]["title"]}</a>: {how}</li>')
+    return (f'<div class="section fails"><div class="section-label">Fails</div>'
+            f'<ul>{"".join(items)}</ul></div>')
+
+
+def _render_properties(properties, findings, priorities) -> str:
+    """The validation-properties section: one table per group, each
+    property linking back to the findings that fail it."""
+    failed_by: dict = {}
+    for f in findings:
+        for pid, _ in f["fails"]:
+            failed_by.setdefault(pid, []).append(f["id"])
+    parts = ['<h2 id="validation-properties">Validation properties</h2>']
+    for name, props in properties:
+        rows = []
+        for p in props:
+            ids = failed_by.get(p["id"], [])
+            if ids:
+                cell = '<td>' + ", ".join(
+                    f'<a class="mono" href="#{html.escape(i, quote=True)}">{html.escape(i)}</a>'
+                    for i in ids) + '</td>'
+            else:
+                cell = '<td class="none">—</td>'
+            rows.append(
+                f'<tr id="{html.escape("prop-" + p["id"], quote=True)}">'
+                f'<td class="pid mono">{html.escape(p["id"])}</td>'
+                f'<td><b>{p["title"]}.</b> {p["statement"]}</td>'
+                f'<td>{p["validate"]}</td>{cell}</tr>')
+        parts.append(
+            f'<div class="props"><h3>{html.escape(name)}</h3><table><thead><tr>'
+            f'<th>#</th><th>Property</th><th>How to validate</th><th>Failed by</th>'
+            f'</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
+    parts.append(f'<div class="section"><div class="section-label">Validation priorities</div>'
+                 f'<div class="prose">{priorities}</div></div>')
+    return "\n".join(parts)
+
+
+def _render_finding(f: dict, props: dict) -> str:
     fid = f.get("id")
     sev = f["severity"].lower()
     if sev not in _SEVERITY_LABEL:
@@ -995,6 +1111,8 @@ def _render_finding(f: dict) -> str:
     impact_html = (f'<div class="impact"><span class="impact-label">User impact</span>'
                    f'{impact}</div>')
 
+    fails_html = _render_fails(f, props)
+
     assumptions_html = _render_assumptions(assumptions, fid) if assumptions is not None else ""
 
     repro_html = ""
@@ -1015,6 +1133,7 @@ def _render_finding(f: dict) -> str:
         f'</div>'
         f'{bluf_html}'
         f'{impact_html}'
+        f'{fails_html}'
         f'<div class="section"><div class="section-label">Description</div>'
         f'<div class="prose">{f["description"]}</div></div>'
         f'{assumptions_html}'
@@ -1026,7 +1145,7 @@ def _render_finding(f: dict) -> str:
     )
 
 
-def render_report(meta: dict, findings: list) -> str:
+def render_report(meta: dict, findings: list, properties: list, priorities: str) -> str:
     """Render the full self-contained HTML report.
 
     meta: dict with reviewer, generated, pr, url, head_commit, base_branch
@@ -1034,7 +1153,16 @@ def render_report(meta: dict, findings: list) -> str:
     findings: ordered list of finding dicts (see module docstring).
               Grouped by severity in the document; input order is
               preserved inside each group.
+    properties: validation properties, [(group, [property, ...]), ...];
+                each property is a dict with id, title, statement and
+                validate. Every finding's `fails` names at least one.
+    priorities: HTML naming the validation efforts that carry most of
+                the weight.
     """
+    props = _index_properties(properties)
+    if not str(priorities or "").strip():
+        raise ValueError("priorities is empty; name the validation efforts that carry most of the weight")
+
     by_sev: dict = {s: [] for s in _SEVERITY_ORDER}
     for f in findings:
         by_sev[f["severity"].lower()].append(f)
@@ -1043,9 +1171,10 @@ def render_report(meta: dict, findings: list) -> str:
     for sev in _SEVERITY_ORDER:
         if not by_sev[sev]:
             continue
-        cards = "\n".join(_render_finding(f) for f in by_sev[sev])
+        cards = "\n".join(_render_finding(f, props) for f in by_sev[sev])
         sections.append(f'<h2>{_SEVERITY_LABEL[sev]}</h2>\n{cards}')
     body = "\n".join(sections) or "<p><em>No findings.</em></p>"
+    properties_html = _render_properties(properties, findings, priorities)
 
     pr = meta["pr"]
     return (
@@ -1058,5 +1187,6 @@ def render_report(meta: dict, findings: list) -> str:
         f'<h1>PR #{pr} review</h1>'
         f'{_render_meta(meta)}'
         f'{body}'
+        f'{properties_html}'
         f'</body></html>'
     )
