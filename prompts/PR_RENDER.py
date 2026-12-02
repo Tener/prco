@@ -89,8 +89,19 @@ Typical usage:
     )
     open("PR_REVIEW_REPORT.<suffix>.html", "w").write(html_doc)
 
-Findings are grouped by severity (Blocker > High > Medium > Low >
-Nit) in the document; input order is preserved inside each group.
+The report opens with an index of the findings, then one card per
+finding ordered by severity (Blocker > High > Medium > Low > Nit);
+input order is preserved inside each severity. A card leads with the
+bottom line, impact, action, fails and likelihood; the description and
+repro fold under "Why" (folded for low and nit), the assumptions table
+and the snippets fold below it. Each card has a "Copy as comment"
+button with the finding as Markdown for the PR thread.
+
+from_file snippets are captioned path:start-end and linked to the file
+at the head commit; a snippet shown in an earlier finding renders as a
+link back to it, so pass the same from_file result to every finding
+that needs it. render_snippet output has no caption.
+
 Each finding links to the properties it fails; the properties
 section after the findings links back from each property to the
 findings that fail it.
@@ -333,21 +344,35 @@ def render_snippet(code: str, *, lexer: str = "go",
     )
 
 
+class Snippet(str):
+    """A rendered code block that remembers its source range. The report
+    captions it with path:start-end, links it to the file at the head
+    commit, and shows a repeated one only once."""
+
+    def __new__(cls, html_block: str, path: str, start: int, end: int):
+        s = super().__new__(cls, html_block)
+        s.path, s.start, s.end = path, start, end
+        return s
+
+
 def from_file(path: str, start_line: int, end_line: int, *,
-              lexer: str | None = None, hl_lines=None) -> str:
+              lexer: str | None = None, hl_lines=None) -> Snippet:
     """Render lines [start_line, end_line] of `path` (1-based, inclusive).
 
-    `lexer` defaults to a guess from the extension; pass explicitly to
-    override or for files whose extension isn't covered below. Unknown
-    languages render as escaped plain text.
+    `path` is relative to the worktree root; the report links it to the
+    file at the head commit. `lexer` defaults to a guess from the
+    extension; pass explicitly to override or for files whose extension
+    isn't covered below. Unknown languages render as escaped plain text.
     """
     with open(path) as f:
         lines = f.readlines()
+    end_line = min(end_line, len(lines))
     snippet = "".join(lines[start_line - 1:end_line])
     if lexer is None:
         lexer = _guess_lexer(path)
-    return render_snippet(snippet, lexer=lexer,
-                          first_line=start_line, hl_lines=hl_lines)
+    return Snippet(render_snippet(snippet, lexer=lexer,
+                                  first_line=start_line, hl_lines=hl_lines),
+                   path, start_line, end_line)
 
 
 def _inline(text: str) -> str:
@@ -663,16 +688,15 @@ _REPORT_CSS = """
 body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     line-height: 1.5;
-    /* Two-tier layout: the container is wide enough for tables, code and
-       diagrams (80rem, GitHub's content width); prose blocks are capped
-       separately at ~70 characters, the readable measure. */
+    /* One column, wide enough for tables, code and diagrams (80rem,
+       GitHub's content width); every block in a card shares its edges. */
     max-width: 80rem;
     margin: 1.25rem auto;
     padding: 0 1.5rem;
     color: #d6dbe1;
     background: #16191d;
 }
-h1 { font-size: 1.6rem; margin: 0 0 0.5rem; }
+h1 { font-size: 1.6rem; margin: 0 0 0.25rem; }
 h2 {
     font-size: 1.3rem;
     margin: 2.5rem 0 1rem;
@@ -682,24 +706,49 @@ h2 {
 code, .mono {
     font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
-
-.meta {
-    background: #1d2126;
-    border: 1px solid #2e343b;
-    border-radius: 4px;
-    padding: 0.75rem 1rem;
-    margin-bottom: 1.5rem;
-    font-size: 0.9rem;
-}
-.meta dl {
-    margin: 0;
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 0.25rem 0.75rem;
-}
-.meta dt { font-weight: 600; color: #98a2ad; margin: 0; }
-.meta dd { margin: 0; }
 a { color: #6cb6ff; }
+
+.meta { margin: 0 0 1.5rem; color: #98a2ad; font-size: 0.9rem; }
+.meta b { color: #d6dbe1; font-weight: 600; }
+.meta .sep { margin: 0 0.5rem; color: #4a525c; }
+
+/* Findings index: one row per finding, linked to its card. */
+.index {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.92rem;
+    margin-bottom: 1.5rem;
+}
+.index th, .index td {
+    padding: 0.35rem 0.6rem;
+    border-bottom: 1px solid #2e343b;
+    text-align: left;
+    vertical-align: baseline;
+}
+.index th { color: #98a2ad; font-weight: 600; }
+.index td.nw { white-space: nowrap; }
+.index td.loc { color: #9fb4c8; font-size: 0.85rem; overflow-wrap: anywhere; }
+
+/* Chips: one shape for severity, category, rule, likelihood and the
+   expected/actual tags. */
+.badge, .lk, .lbl {
+    display: inline-block;
+    padding: 0.05rem 0.45rem;
+    border-radius: 3px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+.badge, .lbl { text-transform: uppercase; }
+.badge { background: #2e343b; color: #d6dbe1; }
+.badge.blocker { background: #e74c3c; color: #fff; }
+.badge.high    { background: #e67e22; color: #1a1a1a; }
+.badge.medium  { background: #f1c40f; color: #1a1a1a; }
+.badge.low     { background: #3498db; color: #fff; }
+.badge.nit     { background: #95a5a6; color: #1a1a1a; }
+.badge.rule    { background: #a371d6; color: #1a1a1a; }
+.badge.cat     { background: #2e343b; color: #c3cad2; text-transform: none; }
 
 .finding {
     border: 1px solid #2e343b;
@@ -718,40 +767,33 @@ a { color: #6cb6ff; }
 .finding-head {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.4rem 0.75rem;
-    margin-bottom: 0.75rem;
+    align-items: center;
+    gap: 0.4rem 0.6rem;
+    margin-bottom: 0.5rem;
 }
+.finding-head .spacer { flex: 1; }
 .finding-id { font-weight: 600; }
+.location { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #9fb4c8; }
+.location a { color: inherit; text-decoration: none; }
+.location a:hover { text-decoration: underline; }
 .bluf {
     font-weight: 600;
-    font-size: 1.02rem;
+    font-size: 1.08rem;
     color: #eef1f5;
-    margin: 0.1rem 0 0.6rem;
-}
-.badge {
-    display: inline-block;
-    padding: 0.1rem 0.5rem;
-    border-radius: 3px;
-    font-size: 0.72rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.02em;
-    background: #2e343b;
-    color: #d6dbe1;
-}
-.badge.blocker { background: #e74c3c; color: #fff; }
-.badge.high    { background: #e67e22; color: #1a1a1a; }
-.badge.medium  { background: #f1c40f; color: #1a1a1a; }
-.badge.low     { background: #3498db; color: #fff; }
-.badge.nit     { background: #95a5a6; color: #1a1a1a; }
-.badge.rule    { background: #a371d6; color: #1a1a1a; }
-.badge.cat     { background: #4a5a6b; color: #fff; }
-.location {
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    color: #9fb4c8;
+    margin: 0 0 0.6rem;
 }
 
+/* Text that copies itself on click (finding IDs). */
+button.copyable {
+    background: none;
+    border: none;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    cursor: copy;
+}
+button.copyable:hover { text-decoration: underline dotted; }
+button.copyable.mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 .copy {
     background: none;
     border: 1px solid #3a414a;
@@ -764,17 +806,9 @@ a { color: #6cb6ff; }
 }
 .copy:hover { background: #262c33; }
 .copy:active { background: #2e353d; }
+.copy.comment { font-size: 0.78rem; padding: 0.1rem 0.6rem; color: #d6dbe1; }
 
 .section { margin-top: 0.75rem; }
-/* Two tiers only. Every text block (bluf, impact, prose, assumptions
-   table) shares one right edge and one font size so the eye scans a
-   single column; code snippets and diagrams span the whole card. */
-:root { --text-width: 120ch; --text-size: 0.95rem; }
-.prose, .impact, .bluf, .fails, .assumptions table {
-    max-width: var(--text-width);
-    font-size: var(--text-size);
-}
-.bluf { font-size: 1.02rem; }
 .section-label {
     font-weight: 600;
     color: #98a2ad;
@@ -783,10 +817,26 @@ a { color: #6cb6ff; }
     letter-spacing: 0.03em;
     margin-bottom: 0.25rem;
 }
+.prose p { margin: 0 0 0.4rem; }
+.prose p:last-child { margin-bottom: 0; }
+
+/* Labelled rows: action, fails, likelihood. */
+.row {
+    display: grid;
+    grid-template-columns: 6.5rem 1fr;
+    gap: 0 0.75rem;
+    margin-top: 0.6rem;
+    align-items: baseline;
+}
+.row > .section-label { margin: 0; }
+.fails ul { list-style: none; margin: 0; padding: 0; }
+.fails li { margin: 0 0 0.15rem; }
+.fails a, .props a, .index a { color: #6cb6ff; text-decoration: none; }
+.fails a:hover, .props a:hover, .index a:hover { text-decoration: underline; }
 
 /* User impact: a callout that reads apart from the severity palette. */
 .impact {
-    margin: 0 0 0.9rem;
+    margin: 0 0 0.4rem;
     padding: 0.6rem 0.9rem;
     border-left: 4px solid #1abc9c;
     border-radius: 0 4px 4px 0;
@@ -800,10 +850,36 @@ a { color: #6cb6ff; }
     font-weight: 600;
     font-size: 0.8rem;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.03em;
 }
 .impact p { margin: 0.2rem 0; }
 .impact code { color: #d6dbe1; }
+
+/* Folded evidence: why (description, repro), assumptions, code. */
+details { margin-top: 0.75rem; }
+details > summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: #98a2ad;
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+details > summary:hover { color: #d6dbe1; }
+details > summary::marker { color: #6b7480; }
+details[open] > summary { margin-bottom: 0.4rem; }
+
+.snip { margin-top: 0.6rem; }
+.snip:first-of-type { margin-top: 0; }
+.snip-cap {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.8rem;
+    color: #9fb4c8;
+    margin-bottom: 0.2rem;
+}
+.snip-cap a { color: inherit; text-decoration: none; }
+.snip-cap a:hover { text-decoration: underline; }
+.snip-ref { color: #98a2ad; font-size: 0.85rem; }
 
 /* Scenario repro: numbered prose steps. */
 .trace {
@@ -817,15 +893,9 @@ a { color: #6cb6ff; }
 .trace ol ol { margin-top: 0.2rem; list-style: lower-alpha; }
 .trace li { margin: 0.25rem 0; }
 .trace li::marker { color: #98a2ad; font-weight: 600; }
-.trace code {
-    background: #1f242a;
-    border: 1px solid #2e343b;
-    border-radius: 3px;
-    padding: 0 0.3rem;
-    font-size: 0.88em;
-    color: #e6e9ee;
-}
-.trace .note { color: #98a2ad; font-style: italic; margin-left: 0.5rem; }
+.trace code { font-size: 0.9em; color: #e6e9ee; }
+.trace .note { color: #98a2ad; margin-left: 0.5rem; }
+.trace .note code { color: #b8c0c9; }
 .trace-pre { margin: 0 0 0.4rem; color: #98a2ad; font-style: italic; }
 .trace-outcome {
     margin-top: 0.6rem;
@@ -835,14 +905,6 @@ a { color: #6cb6ff; }
     grid-template-columns: max-content 1fr;
     gap: 0.3rem 0.7rem;
     align-items: baseline;
-}
-.lbl {
-    font-size: 0.7rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    padding: 0.05rem 0.45rem;
-    border-radius: 3px;
 }
 .lbl.exp { background: #2e7d32; color: #fff; }
 .lbl.act { background: #c0392b; color: #fff; }
@@ -861,12 +923,12 @@ a { color: #6cb6ff; }
 .seq-caption { margin: 0.3rem 0.5rem 0.2rem; color: #98a2ad; font-style: italic; font-size: 0.85rem; }
 
 /* Threat-model assumptions table. */
-.assumptions { margin-top: 0.9rem; }
 .assumptions table {
     width: 100%;
     border-collapse: collapse;
     background: #1a1e23;
     border: 1px solid #2e343b;
+    font-size: 0.92rem;
 }
 .assumptions th, .assumptions td {
     padding: 0.45rem 0.65rem;
@@ -874,44 +936,38 @@ a { color: #6cb6ff; }
     vertical-align: top;
     text-align: left;
 }
-.assumptions th { color: #98a2ad; font-weight: 600; background: #20252b; }
+.assumptions th { color: #98a2ad; font-weight: 600; background: #20252b; text-transform: none; }
 .assumptions td:nth-child(2) { white-space: nowrap; }
-.assumptions tr.overall td { background: #20252b; border-top: 2px solid #3a424b; }
-.lk {
-    display: inline-block;
-    padding: 0.05rem 0.5rem;
-    border-radius: 10px;
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: #fff;
-}
-.lk.very-low       { background: #4b5563; }
-.lk.low            { background: #2e86c1; }
-.lk.low-to-medium  { background: #7d8f3c; }
-.lk.medium         { background: #c9a227; color: #1a1e23; }
-.lk.high           { background: #d35400; }
+/* Likelihood: a neutral ramp, so it never reads as a severity. */
+.lk.very-low       { background: #2e343b; color: #98a2ad; }
+.lk.low            { background: #414953; color: #c3cad2; }
+.lk.low-to-medium  { background: #5a6470; color: #e6e9ee; }
+.lk.medium         { background: #8a95a2; color: #16191d; }
+.lk.high           { background: #c9d1da; color: #16191d; }
 
-/* Validation properties: per-finding "Fails" list and the section tables. */
-.fails ul { margin: 0.1rem 0 0 1.2rem; padding: 0; }
-.fails li { margin: 0.15rem 0; }
-.fails a, .props a { color: inherit; }
-.props { margin-bottom: 1.25rem; }
-.props h3 { font-size: 1.05rem; margin: 1.25rem 0 0.5rem; }
-.props table {
+/* Validation properties: one table, a header row per group. */
+.props {
     width: 100%;
+    table-layout: fixed;
     border-collapse: collapse;
     background: #1a1e23;
     border: 1px solid #2e343b;
     font-size: 0.92rem;
+    margin-bottom: 1.25rem;
 }
+.props col.c-id  { width: 3.5rem; }
+.props col.c-prop { width: 42%; }
+.props col.c-fby { width: 16rem; }
 .props th, .props td {
     padding: 0.45rem 0.65rem;
     border-bottom: 1px solid #2e343b;
     vertical-align: top;
     text-align: left;
 }
-.props th { color: #98a2ad; font-weight: 600; background: #20252b; }
-.props td.pid { white-space: nowrap; }
+.props thead th { color: #98a2ad; font-weight: 600; background: #20252b; }
+.props tr.group th { color: #eef1f5; font-weight: 600; background: #23292f; }
+/* One finding ID per line; break inside one only if it cannot fit. */
+.props td.fby a { display: block; overflow-wrap: anywhere; }
 .props td.none { color: #98a2ad; }
 
 .hl { font-size: 0.85rem; overflow-x: auto; border: 1px solid #2e343b; border-radius: 3px; background: #14171a; }
@@ -938,29 +994,103 @@ function copy(value, btn) {
 }
 """
 
+# Category chips: label and tooltip per step-7 category.
+_CATEGORY_LABEL = {
+    "a": ("Initial pass", "Found before reading prior review comments"),
+    "b": ("Second pass", "Found re-examining the PR after prior comments"),
+    "c": ("Prior concern", "Raised in an earlier review thread and still open"),
+    "e": ("Property check", "Found checking the change against the validation properties"),
+}
 
-def _copy_btn(value: str) -> str:
-    """A small Copy button that writes `value` to the clipboard."""
+# Severities whose "Why" section starts folded.
+_COMPACT_SEVERITIES = ("low", "nit")
+
+_LOCATION_RE = re.compile(r"^([^\s:]+):(\d+)(?:-(\d+))?$")
+
+
+def _copy_attr(value: str) -> str:
     js_arg = json.dumps(value)  # JSON-encode for safe embedding as JS literal
-    attr = html.escape(f"copy({js_arg}, this)", quote=True)
-    return f'<button class="copy" type="button" onclick="{attr}">Copy</button>'
+    return html.escape(f"copy({js_arg}, this)", quote=True)
+
+
+def _copy_btn(value: str, label: str = "Copy", cls: str = "copy") -> str:
+    """A small button that writes `value` to the clipboard."""
+    return (f'<button class="{cls}" type="button" '
+            f'onclick="{_copy_attr(value)}">{html.escape(label)}</button>')
+
+
+def _copyable(value: str, cls: str) -> str:
+    """`value` as text that copies itself on click."""
+    return (f'<button class="copyable {cls}" type="button" title="Copy" '
+            f'onclick="{_copy_attr(value)}">{html.escape(value)}</button>')
+
+
+def _repo_url(meta: dict):
+    """The repository URL from a PR URL, or None if it is not one."""
+    m = re.match(r"^(https?://[^/]+/[^/]+/[^/]+)/pull/\d+", str(meta.get("url", "")))
+    return m.group(1) if m else None
+
+
+def _blob_url(ctx, path, start, end=None):
+    """Link to path's lines at the head commit, or None without a repo URL."""
+    if not ctx["repo"]:
+        return None
+    frag = f"#L{start}" + (f"-L{end}" if end and end != start else "")
+    return f'{ctx["repo"]}/blob/{ctx["head"]}/{path}{frag}'
+
+
+def _location_html(location: str, ctx) -> str:
+    text = html.escape(location)
+    m = _LOCATION_RE.match(location)
+    url = _blob_url(ctx, m.group(1), m.group(2), m.group(3)) if m else None
+    if url:
+        text = f'<a href="{html.escape(url, quote=True)}" title="Open at head commit">{text}</a>'
+    return f'<span class="location">{text}</span>'
+
+
+def _html_to_md(fragment) -> str:
+    """Markdown for the small HTML subset findings use, for PR comments."""
+    s = str(fragment)
+    s = re.sub(r"<code>(.*?)</code>", r"`\1`", s, flags=re.S)
+    s = re.sub(r"<(b|strong)>(.*?)</\1>", r"**\2**", s, flags=re.S)
+    s = re.sub(r"<(i|em)>(.*?)</\1>", r"*\2*", s, flags=re.S)
+    s = re.sub(r'<a\s[^>]*href="([^"]*)"[^>]*>(.*?)</a>', r"[\2](\1)", s, flags=re.S)
+
+    def ordered(m):
+        items = re.findall(r"<li[^>]*>(.*?)</li>", m.group(1), flags=re.S)
+        return "\n" + "".join(f"{i}. {t.strip()}\n" for i, t in enumerate(items, 1)) + "\n"
+
+    s = re.sub(r"<ol[^>]*>(.*?)</ol>", ordered, s, flags=re.S)
+    s = re.sub(r"<li[^>]*>", "\n- ", s)
+    s = re.sub(r"<br\s*/?>", "\n", s)
+    s = re.sub(r"</(p|ul|div)>", "\n\n", s)
+    s = re.sub(r"<[^>]+>", "", s)
+    s = html.unescape(s)
+    s = re.sub(r"[ \t]+\n", "\n", s)
+    s = re.sub(r"\n{3,}", "\n\n", s)
+    return s.strip()
+
+
+def _comment_md(f: dict) -> str:
+    """The finding as a PR comment: bottom line, location, impact, action."""
+    loc = f"`{f['location']}`"
+    head = f"**{_html_to_md(f['bluf'])}** ({loc})" if f.get("bluf") else loc
+    return "\n\n".join(p for p in (head, _html_to_md(f["impact"]), _html_to_md(f["action"])) if p)
 
 
 def _render_meta(meta: dict) -> str:
     pr = meta["pr"]
     url = meta["url"]
-    head = meta["head_commit"]
-    rows = [
-        ("Reviewer",    html.escape(str(meta["reviewer"]))),
-        ("Generated",   html.escape(str(meta["generated"]))),
-        ("PR",          f'<a href="{html.escape(url, quote=True)}">#{pr}</a> '
-                        f'{_copy_btn(url)}'),
-        ("Head commit", f'<span class="mono">{html.escape(head)}</span> '
-                        f'{_copy_btn(head)}'),
-        ("Base branch", html.escape(str(meta["base_branch"]))),
+    head = str(meta["head_commit"])
+    parts = [
+        f'<b>{html.escape(str(meta["reviewer"]))}</b>',
+        html.escape(str(meta["generated"])),
+        f'<a href="{html.escape(url, quote=True)}">PR #{pr}</a>',
+        f'head <span class="mono" title="{html.escape(head, quote=True)}">'
+        f'{html.escape(head[:12])}</span> {_copy_btn(head)}',
+        f'base <span class="mono">{html.escape(str(meta["base_branch"]))}</span>',
     ]
-    items = "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in rows)
-    return f'<div class="meta"><dl>{items}</dl></div>'
+    return '<p class="meta">' + '<span class="sep">·</span>'.join(parts) + '</p>'
 
 
 def _likelihood_badge(value, fid) -> str:
@@ -973,7 +1103,7 @@ def _likelihood_badge(value, fid) -> str:
 
 
 def _render_assumptions(a, fid) -> str:
-    """The threat-model assumptions table.
+    """The combined-likelihood row and the folded assumptions table.
 
     a: {"rows": [(assumption_html, likelihood, rationale_html), ...],
         "overall": (likelihood, rationale_html)}
@@ -995,12 +1125,12 @@ def _render_assumptions(a, fid) -> str:
         raise ValueError(
             f"assumptions.overall must be (likelihood, rationale) in finding {fid!r}")
     lk, rationale = overall
-    body.append(f'<tr class="overall"><td><b>Combined likelihood</b></td>'
-                f'<td>{_likelihood_badge(lk, fid)}</td><td>{rationale}</td></tr>')
     return (
-        '<div class="assumptions"><div class="section-label">Threat-model assumptions</div>'
+        f'<div class="row overall"><div class="section-label">Likelihood</div>'
+        f'<div>{_likelihood_badge(lk, fid)} {rationale}</div></div>'
+        f'<details class="assumptions"><summary>Threat-model assumptions ({len(rows)})</summary>'
         '<table><thead><tr><th>Unstated assumption</th><th>Likelihood</th><th>Why</th>'
-        f'</tr></thead><tbody>{"".join(body)}</tbody></table></div>'
+        f'</tr></thead><tbody>{"".join(body)}</tbody></table></details>'
     )
 
 
@@ -1025,42 +1155,80 @@ def _index_properties(properties) -> dict:
     return index
 
 
-def _render_fails(f, props) -> str:
-    """The finding's "Fails" list, linking each property by anchor."""
+def _check_fails(f, props) -> None:
     fid = f.get("id")
     fails = f.get("fails")
     if not fails:
         raise ValueError(
             f"finding {fid!r} fails no validation property; the property "
             f"list is missing the one it violates")
-    items = []
     for entry in fails:
         if len(entry) != 2:
             raise ValueError(f"fails entry must be (property_id, how) in finding {fid!r}: {entry!r}")
-        pid, how = entry
-        if pid not in props:
-            raise ValueError(f"finding {fid!r} fails unknown property {pid!r}")
+        if entry[0] not in props:
+            raise ValueError(f"finding {fid!r} fails unknown property {entry[0]!r}")
+
+
+def _prop_link(pid) -> str:
+    return (f'<a class="mono" href="#{html.escape("prop-" + pid, quote=True)}">'
+            f'{html.escape(pid)}</a>')
+
+
+def _render_fails(f, props) -> str:
+    """The finding's "Fails" row, linking each property by anchor."""
+    items = []
+    for pid, how in f["fails"]:
         anchor = html.escape(f"prop-{pid}", quote=True)
         items.append(f'<li><a href="#{anchor}"><b class="mono">{html.escape(pid)}</b> '
                      f'{props[pid]["title"]}</a>: {how}</li>')
-    return (f'<div class="section fails"><div class="section-label">Fails</div>'
+    return (f'<div class="row fails"><div class="section-label">Fails</div>'
             f'<ul>{"".join(items)}</ul></div>')
 
 
+def _render_snippets(f, ctx) -> str:
+    """The folded code section. A snippet already shown in an earlier
+    finding renders as a link back to it."""
+    snippets = f.get("snippets") or []
+    if not snippets:
+        return ""
+    fid = f["id"]
+    blocks = []
+    for s in snippets:
+        src = isinstance(s, Snippet)
+        label = html.escape(f"{s.path}:{s.start}-{s.end}") if src else ""
+        first = ctx["seen"].get(str(s))
+        if first and first != fid:
+            ref = f'<a href="#{html.escape(first, quote=True)}">{html.escape(first)}</a>'
+            what = f'<span class="mono">{label}</span>' if src else "Same snippet"
+            blocks.append(f'<div class="snip snip-ref">{what}: shown in {ref}</div>')
+            continue
+        ctx["seen"].setdefault(str(s), fid)
+        cap = ""
+        if src:
+            url = _blob_url(ctx, s.path, s.start, s.end)
+            if url:
+                label = (f'<a href="{html.escape(url, quote=True)}" '
+                         f'title="Open at head commit">{label}</a>')
+            cap = f'<div class="snip-cap">{label}</div>'
+        blocks.append(f'<div class="snip">{cap}{s}</div>')
+    return (f'<details class="code"><summary>Code ({len(snippets)})</summary>'
+            f'{"".join(blocks)}</details>')
+
+
 def _render_properties(properties, findings, priorities) -> str:
-    """The validation-properties section: one table per group, each
-    property linking back to the findings that fail it."""
+    """The validation-properties section: one table with a header row
+    per group, each property linking back to the findings that fail it."""
     failed_by: dict = {}
     for f in findings:
         for pid, _ in f["fails"]:
             failed_by.setdefault(pid, []).append(f["id"])
-    parts = ['<h2 id="validation-properties">Validation properties</h2>']
+    rows = []
     for name, props in properties:
-        rows = []
+        rows.append(f'<tr class="group"><th colspan="4">{html.escape(name)}</th></tr>')
         for p in props:
             ids = failed_by.get(p["id"], [])
             if ids:
-                cell = '<td>' + ", ".join(
+                cell = '<td class="fby">' + "".join(
                     f'<a class="mono" href="#{html.escape(i, quote=True)}">{html.escape(i)}</a>'
                     for i in ids) + '</td>'
             else:
@@ -1070,77 +1238,97 @@ def _render_properties(properties, findings, priorities) -> str:
                 f'<td class="pid mono">{html.escape(p["id"])}</td>'
                 f'<td><b>{p["title"]}.</b> {p["statement"]}</td>'
                 f'<td>{p["validate"]}</td>{cell}</tr>')
-        parts.append(
-            f'<div class="props"><h3>{html.escape(name)}</h3><table><thead><tr>'
-            f'<th>#</th><th>Property</th><th>How to validate</th><th>Failed by</th>'
-            f'</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
-    parts.append(f'<div class="section"><div class="section-label">Validation priorities</div>'
-                 f'<div class="prose">{priorities}</div></div>')
-    return "\n".join(parts)
+    return (
+        '<h2 id="validation-properties">Validation properties</h2>'
+        '<table class="props"><colgroup><col class="c-id"><col class="c-prop">'
+        '<col class="c-val"><col class="c-fby"></colgroup><thead><tr>'
+        '<th>#</th><th>Property</th><th>How to validate</th><th>Failed by</th>'
+        f'</tr></thead><tbody>{"".join(rows)}</tbody></table>'
+        f'<div class="section"><div class="section-label">Validation priorities</div>'
+        f'<div class="prose">{priorities}</div></div>'
+    )
 
 
-def _render_finding(f: dict, props: dict) -> str:
+def _render_index(findings) -> str:
+    """The findings index: severity, ID, location, bottom line, fails."""
+    rows = []
+    for f in findings:
+        sev = f["severity"].lower()
+        fid = html.escape(f["id"], quote=True)
+        fails = ", ".join(_prop_link(pid) for pid, _ in f["fails"])
+        rows.append(
+            f'<tr><td class="nw"><span class="badge {sev}">{_SEVERITY_LABEL[sev]}</span></td>'
+            f'<td class="nw"><a class="mono" href="#{fid}">{html.escape(f["id"])}</a></td>'
+            f'<td class="loc mono">{html.escape(f["location"])}</td>'
+            f'<td>{f.get("bluf") or ""}</td>'
+            f'<td class="nw">{fails}</td></tr>')
+    return ('<table class="index"><thead><tr><th>Severity</th><th>ID</th><th>Location</th>'
+            f'<th>Bottom line</th><th>Fails</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
+
+
+def _check_finding(f: dict, props: dict) -> None:
     fid = f.get("id")
     sev = f["severity"].lower()
     if sev not in _SEVERITY_LABEL:
         raise ValueError(f"unknown severity {sev!r} in finding {fid!r}")
-
     impact = f.get("impact")
     if not impact or not str(impact).strip():
         raise ValueError(
             f"finding {fid!r} has no impact; every finding must say what the "
             f"affected person sees and can(not) do")
-
-    assumptions = f.get("assumptions")
-    if assumptions is None and sev in _ASSUMPTIONS_REQUIRED_FOR:
+    if f.get("assumptions") is None and sev in _ASSUMPTIONS_REQUIRED_FOR:
         raise ValueError(
             f"finding {fid!r} ({sev}) has no assumptions table; it is mandatory "
             f"for severities {', '.join(_ASSUMPTIONS_REQUIRED_FOR)}")
+    _check_fails(f, props)
 
+
+def _render_finding(f: dict, ctx: dict) -> str:
+    """One finding card: what and what to do first, evidence folded below."""
+    fid = f["id"]
+    sev = f["severity"].lower()
+
+    cat = str(f["category"]).lower()
+    cat_label, cat_title = _CATEGORY_LABEL.get(cat, (cat.upper(), ""))
     badges = [f'<span class="badge {sev}">{_SEVERITY_LABEL[sev]}</span>',
-              f'<span class="badge cat">{html.escape(f["category"].upper())}</span>']
+              f'<span class="badge cat" title="{html.escape(cat_title, quote=True)}">'
+              f'{html.escape(cat_label)}</span>']
     if f.get("rule"):
         badges.append(f'<span class="badge rule">{html.escape(f["rule"])}</span>')
 
-    snippets_html = "".join(
-        f'<div class="section">{s}</div>' for s in f.get("snippets", [])
+    head = (
+        f'<div class="finding-head">'
+        f'{_copyable(fid, "finding-id mono")}'
+        f'{"".join(badges)}'
+        f'{_location_html(f["location"], ctx)}'
+        f'{_copy_btn(f["location"])}'
+        f'<span class="spacer"></span>'
+        f'{_copy_btn(_comment_md(f), "Copy as comment", "copy comment")}'
+        f'</div>'
     )
-
     bluf_html = f'<div class="bluf">{f["bluf"]}</div>' if f.get("bluf") else ""
-
     impact_html = (f'<div class="impact"><span class="impact-label">User impact</span>'
-                   f'{impact}</div>')
-
-    fails_html = _render_fails(f, props)
-
+                   f'{f["impact"]}</div>')
+    action_html = (f'<div class="row action"><div class="section-label">Action</div>'
+                   f'<div class="prose">{f["action"]}</div></div>')
+    fails_html = _render_fails(f, ctx["props"])
+    assumptions = f.get("assumptions")
     assumptions_html = _render_assumptions(assumptions, fid) if assumptions is not None else ""
 
     repro_html = ""
     if f.get("repro"):
-        repro_html = (
-            f'<div class="section"><div class="section-label">Minimal repro</div>'
-            f'{f["repro"]}</div>'
-        )
+        repro_html = (f'<div class="section"><div class="section-label">Minimal repro</div>'
+                      f'{f["repro"]}</div>')
+    is_open = "" if sev in _COMPACT_SEVERITIES else " open"
+    why_html = (f'<details class="why"{is_open}><summary>Why</summary>'
+                f'<div class="section-label">Description</div>'
+                f'<div class="prose">{f["description"]}</div>'
+                f'{repro_html}</details>')
 
     return (
-        f'<div class="finding {sev}" id="{html.escape(f["id"], quote=True)}">'
-        f'<div class="finding-head">'
-        f'<span class="finding-id mono">{html.escape(f["id"])}</span>'
-        f'{_copy_btn(f["id"])}'
-        f'{"".join(badges)}'
-        f'<span class="location">{html.escape(f["location"])}</span>'
-        f'{_copy_btn(f["location"])}'
-        f'</div>'
-        f'{bluf_html}'
-        f'{impact_html}'
-        f'{fails_html}'
-        f'<div class="section"><div class="section-label">Description</div>'
-        f'<div class="prose">{f["description"]}</div></div>'
-        f'{assumptions_html}'
-        f'{repro_html}'
-        f'{snippets_html}'
-        f'<div class="section"><div class="section-label">Recommended action</div>'
-        f'<div class="prose">{f["action"]}</div></div>'
+        f'<div class="finding {sev}" id="{html.escape(fid, quote=True)}">'
+        f'{head}{bluf_html}{impact_html}{action_html}{fails_html}{assumptions_html}'
+        f'{why_html}{_render_snippets(f, ctx)}'
         f'</div>'
     )
 
@@ -1151,8 +1339,8 @@ def render_report(meta: dict, findings: list, properties: list, priorities: str)
     meta: dict with reviewer, generated, pr, url, head_commit, base_branch
           (see the module docstring for the shape).
     findings: ordered list of finding dicts (see module docstring).
-              Grouped by severity in the document; input order is
-              preserved inside each group.
+              Ordered by severity in the document; input order is
+              preserved inside each severity.
     properties: validation properties, [(group, [property, ...]), ...];
                 each property is a dict with id, title, statement and
                 validate. Every finding's `fails` names at least one.
@@ -1162,18 +1350,16 @@ def render_report(meta: dict, findings: list, properties: list, priorities: str)
     props = _index_properties(properties)
     if not str(priorities or "").strip():
         raise ValueError("priorities is empty; name the validation efforts that carry most of the weight")
-
-    by_sev: dict = {s: [] for s in _SEVERITY_ORDER}
     for f in findings:
-        by_sev[f["severity"].lower()].append(f)
+        _check_finding(f, props)
 
-    sections = []
-    for sev in _SEVERITY_ORDER:
-        if not by_sev[sev]:
-            continue
-        cards = "\n".join(_render_finding(f, props) for f in by_sev[sev])
-        sections.append(f'<h2>{_SEVERITY_LABEL[sev]}</h2>\n{cards}')
-    body = "\n".join(sections) or "<p><em>No findings.</em></p>"
+    ordered = sorted(findings, key=lambda f: _SEVERITY_ORDER.index(f["severity"].lower()))
+    ctx = {"props": props, "repo": _repo_url(meta), "head": meta["head_commit"], "seen": {}}
+    if ordered:
+        cards = "\n".join(_render_finding(f, ctx) for f in ordered)
+        body = f'<h2 id="findings">Findings</h2>{_render_index(ordered)}\n{cards}'
+    else:
+        body = '<h2 id="findings">Findings</h2><p><em>No findings.</em></p>'
     properties_html = _render_properties(properties, findings, priorities)
 
     pr = meta["pr"]

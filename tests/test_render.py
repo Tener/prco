@@ -299,8 +299,8 @@ def test_render_report_smoke():
         findings=[_finding(), _finding(id="2-low-thing", severity="low", rule=None)],
     )
     assert doc.startswith("<!DOCTYPE html>")
-    assert "<h2>High</h2>" in doc
-    assert "<h2>Low</h2>" in doc
+    assert '<h2 id="findings">Findings</h2>' in doc
+    assert 'class="index"' in doc
     assert "1-test-finding" in doc
     assert "2-low-thing" in doc
     assert "badge rule" in doc
@@ -377,11 +377,13 @@ def test_assumptions_table_renders_rows_and_overall():
     assert "clients run for hours" in doc
     assert '<span class="lk low">Low</span>' in doc
     assert '<span class="lk high">High</span>' in doc
-    assert 'class="overall"' in doc
-    assert "Combined likelihood" in doc
-    assert '<span class="lk low-to-medium">Low to medium</span>' in doc
-    # Table follows the description and precedes the repro.
-    assert doc.index(">Description<") < doc.index('class="assumptions"')
+    # The combined likelihood is a row on the card; the table folds below it.
+    assert 'class="row overall"' in doc
+    assert '<span class="lk low-to-medium">Low to medium</span> weakest link' in doc
+    assert '<details class="assumptions"><summary>Threat-model assumptions (2)</summary>' in doc
+    assert doc.index('class="row overall"') < doc.index('<details class="assumptions">')
+    # Both precede the folded description.
+    assert doc.index('class="assumptions"') < doc.index(">Description<")
 
 
 def test_assumptions_table_precedes_repro():
@@ -430,13 +432,9 @@ def test_likelihood_scale_is_exported_and_styled():
         assert f".lk.{lk}" in doc
 
 
-def test_two_tier_width_prose_capped_container_wide():
+def test_one_column_and_prose_blocks():
     doc = _report(meta=_META, findings=[_finding()])
     assert "max-width: 80rem" in doc
-    # One shared edge and size for all text blocks, including the table.
-    assert ".prose, .impact, .bluf, .fails, .assumptions table {" in doc
-    assert "max-width: var(--text-width);" in doc
-    assert "font-size: var(--text-size);" in doc
     # Description, action and priorities are prose; snippets and tables are not wrapped.
     assert '<div class="prose"><p>desc</p></div>' in doc
     assert '<div class="prose"><p>act</p></div>' in doc
@@ -458,20 +456,23 @@ def test_report_mandates_dark_theme():
 def test_finding_fails_list_links_to_properties():
     doc = _report(findings=[_finding(fails=[("S1", "both replicas install"),
                                              ("L1", "record stays IN_PROGRESS")])])
-    assert 'class="section fails"' in doc
+    assert 'class="row fails"' in doc
     assert '<a href="#prop-S1"><b class="mono">S1</b> Single owner</a>: both replicas install' in doc
     assert '<a href="#prop-L1">' in doc
-    # Classifies the failure right after the impact, before the mechanism.
-    assert doc.index('class="impact"') < doc.index('class="section fails"') < doc.index(">Description<")
+    # Classifies the failure right after the impact and action, before the mechanism.
+    assert doc.index('class="impact"') < doc.index('class="row fails"') < doc.index(">Description<")
 
 
 def test_properties_section_links_back_to_findings():
     doc = _report(findings=[_finding(), _finding(id="2-other", fails=[("S1", "x"), ("S2", "y")])])
     assert '<h2 id="validation-properties">Validation properties</h2>' in doc
-    assert "<h3>Safety</h3>" in doc and "<h3>Liveness</h3>" in doc
+    # One table; each group is a header row.
+    assert doc.count('<table class="props">') == 1
+    assert '<tr class="group"><th colspan="4">Safety</th></tr>' in doc
+    assert '<tr class="group"><th colspan="4">Liveness</th></tr>' in doc
     s1 = doc[doc.index('<tr id="prop-S1">'):]
     s1 = s1[:s1.index("</tr>")]
-    assert '<a class="mono" href="#1-test-finding">1-test-finding</a>, ' \
+    assert '<a class="mono" href="#1-test-finding">1-test-finding</a>' \
            '<a class="mono" href="#2-other">2-other</a>' in s1
     # A property no finding fails is a test target, not an error.
     l1 = doc[doc.index('<tr id="prop-L1">'):]
@@ -528,3 +529,108 @@ def test_missing_priorities_raises():
     for bad in (None, "", "  "):
         with pytest.raises(ValueError, match="priorities"):
             _report(findings=[_finding()], priorities=bad)
+
+
+# ---------------------------------------------------------------------------
+# Layout: index, card order, folding, snippets, copy as comment.
+# ---------------------------------------------------------------------------
+
+def test_index_lists_findings_by_severity_with_links():
+    doc = _report(findings=[_finding(id="2-low-thing", severity="low", bluf="Minor"),
+                            _finding(bluf="Auth bypass")])
+    index = doc[doc.index('class="index"'):doc.index("</table>", doc.index('class="index"'))]
+    assert index.index('href="#1-test-finding"') < index.index('href="#2-low-thing"')
+    assert '<span class="badge high">High</span>' in index
+    assert ">lib/a.go:10<" in index
+    assert "Auth bypass" in index
+    assert 'href="#prop-S1"' in index
+    # Cards follow the index in the same order.
+    assert doc.index('id="1-test-finding"') < doc.index('id="2-low-thing"')
+    assert doc.index('class="index"') < doc.index('id="1-test-finding"')
+
+
+def test_card_leads_with_impact_action_fails_then_folded_evidence():
+    doc = _report(findings=[_finding(bluf="B", repro="<p>rp</p>")])
+    order = ['class="bluf"', 'class="impact"', 'class="row action"', 'class="row fails"',
+             'class="row overall"', '<details class="why" open>', ">Description<",
+             "Minimal repro", '<details class="code">']
+    positions = [doc.index(s) for s in order]
+    assert positions == sorted(positions)
+
+
+def test_low_and_nit_fold_why():
+    for sev in ("low", "nit"):
+        doc = _report(findings=[_finding(severity=sev, assumptions=None)])
+        assert '<details class="why"><summary>Why</summary>' in doc
+        assert '<details class="why" open>' not in doc
+
+
+def test_category_renders_as_word_with_tooltip():
+    doc = _report(findings=[_finding(category="e")])
+    assert '>Property check</span>' in doc
+    assert 'title="Found checking the change' in doc
+
+
+def test_location_links_to_head_commit():
+    doc = _report(findings=[_finding(location="lib/a.go:10-12")])
+    assert 'href="https://github.com/o/r/blob/abc123/lib/a.go#L10-L12"' in doc
+    doc = _report(findings=[_finding(location="lib/a.go, lib/b.go")])
+    assert "/blob/" not in doc
+    assert '<span class="location">lib/a.go, lib/b.go</span>' in doc
+
+
+def test_from_file_snippet_is_captioned_and_linked(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "a.go").write_text("package a\nfunc f() {}\nvar x = 1\n")
+    snip = render.from_file("lib/a.go", 2, 3)
+    assert isinstance(snip, str)
+    assert (snip.path, snip.start, snip.end) == ("lib/a.go", 2, 3)
+    doc = _report(findings=[_finding(snippets=[snip])])
+    assert '<div class="snip-cap"><a href="https://github.com/o/r/blob/abc123/lib/a.go#L2-L3"' in doc
+    assert ">lib/a.go:2-3</a>" in doc
+    assert "<summary>Code (1)</summary>" in doc
+
+
+def test_repeated_snippet_links_back_to_first_finding(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "a.go").write_text("package a\nfunc f() {}\n")
+    snip = render.from_file("a.go", 1, 2)
+    plain = render.render_snippet("x := 1", first_line=5)
+    doc = _report(findings=[_finding(snippets=[snip, plain]),
+                            _finding(id="2-other", severity="low", snippets=[plain, snip])])
+    assert doc.count('class="snip-cap"') == 1
+    assert doc.count('<span class="kw">package</span>') == 1
+    assert '<span class="mono">a.go:1-2</span>: shown in <a href="#1-test-finding">' in doc
+    assert 'Same snippet: shown in <a href="#1-test-finding">' in doc
+
+
+def test_render_snippet_has_no_caption():
+    doc = _report(findings=[_finding()])
+    assert "snip-cap" not in doc.split("</style>", 1)[1]
+
+
+def test_html_to_md_subset():
+    md = render._html_to_md(
+        '<p>Use <code>a &lt; b</code> and <b>stop</b>, see <a href="https://x">docs</a>.</p>'
+        "<ol><li>one</li><li>two</li></ol><ul><li>dot</li></ul><p>end</p>")
+    assert md == ("Use `a < b` and **stop**, see [docs](https://x).\n\n"
+                  "1. one\n2. two\n\n- dot\n\nend")
+
+
+def test_copy_as_comment_carries_bluf_location_impact_action():
+    doc = _report(findings=[_finding(bluf="Auth <code>bypass</code>")])
+    md = render._comment_md(_finding(bluf="Auth <code>bypass</code>"))
+    assert md == "**Auth `bypass`** (`lib/a.go:10`)\n\nusers see X\n\nact"
+    import html as _html
+    import json as _json
+    assert _html.escape(f"copy({_json.dumps(md)}, this)", quote=True) in doc
+    assert ">Copy as comment</button>" in doc
+
+
+def test_meta_is_one_line_with_short_head():
+    doc = _report(meta={**_META, "head_commit": "0123456789abcdef0123"})
+    meta = doc[doc.index('<p class="meta">'):doc.index("</p>", doc.index('<p class="meta">'))]
+    assert '<a href="https://github.com/o/r/pull/1">PR #1</a>' in meta
+    assert 'title="0123456789abcdef0123">0123456789ab</span>' in meta
+    assert "copy(&quot;0123456789abcdef0123&quot;, this)" in meta

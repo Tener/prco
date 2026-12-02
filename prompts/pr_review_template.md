@@ -394,15 +394,16 @@ R3 - proto-critical-extension-required
          python3 generate_report.<suffix>.py
 
      The helper handles syntax coloring, the report shell (inline
-     CSS+JS, severity grouping, copy buttons on IDs and
-     file:line locations), and produces a self-contained HTML
+     CSS+JS, findings index, card layout and folding, links to the
+     head commit, copy buttons), and produces a self-contained HTML
      document. Read PR_RENDER.py's docstring for the exact
      argument shape; the contract is:
 
        from_file(path, start, end, hl_lines=[...]) -- one
-         syntax-highlighted code block for a file:line range.
+         syntax-highlighted code block for a file:line range,
+         captioned and linked to the file at the head commit.
          render_snippet(code, ...) is the lower-level form when
-         you already have the snippet text.
+         you already have the snippet text; it has no caption.
        render_trace(steps, preamble=, expected=, actual=) -- a
          step-by-step scenario as numbered prose steps. Steps are
          strings, (text, note) pairs, or (text, [substeps]) pairs;
@@ -487,6 +488,12 @@ R3 - proto-critical-extension-required
      Carry that code in repro and snippets; keep description and
      action prose for what code cannot express, not for
      restating it.
+
+     A snippet shows the lines that carry the argument, not the
+     whole function: cut to the branch, call or assignment the
+     finding turns on, with a few lines of context. Pass the same
+     from_file result to every finding that needs it; the report
+     shows it once and links the repeats back to it.
 
      repro is a key item: the minimal way to reproduce or
      observe the issue. Pick the shape that fits and render it
