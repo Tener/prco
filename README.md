@@ -34,6 +34,7 @@ from. Without them the agent stops before reviewing and points here.
 
     prco <PR_NUMBER>        # PR in the default (first) repo
     prco <GITHUB_PR_URL>    # PR in the matching configured repo
+    prco <GITHUB_STACK_URL> # every PR in the stack, one worktree each
     prco -u, --update <PR>  # refresh an existing checkout (git reset --keep)
     prco -s, --suffix <PR>  # new <repo>-pr-<N>-<timestamp> next to an existing one
     prco -b, --branch <PR>  # local branch instead of a detached HEAD (pr-<N> for forks)
@@ -44,6 +45,10 @@ from. Without them the agent stops before reviewing and points here.
 The worktree is `<clone-parent>/<repo>-pr-<N>/`. prco also suggests `codex`
 when installed, and `prism` variants when its router is up.
 `./WORKTREE_REMOVE.sh` in the worktree tears it down.
+
+For a stack, the other flags apply to each PR, and every worktree is checked
+before any is created. `--launch` is rejected because it starts a single agent.
+For a PR in a stack, prco prints the stack URL.
 
 ## Configuration
 

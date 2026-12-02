@@ -16,6 +16,10 @@ the directory name, --update refreshes an existing worktree in place):
 Fork PRs use the upstream repository's refs/pull/<N>/head;
 --branch names their local branch pr-<N>. --launch then starts one of the
 suggested agent commands in the worktree.
+
+A stack URL (github.com/<owner>/<repo>/stack/<N>) checks out each of the
+stack's PRs as above, with the same flags; --launch is not allowed there.
+For a PR that belongs to a stack, prco prints the stack URL.
 """
 import argparse
 import datetime
@@ -47,15 +51,29 @@ def repo_name(url):
     return repo_slug(url).split("/")[1]
 
 
-def parse_pr_url(arg):
-    """Parse a GitHub PR URL into ('owner/repo', number), or None if not one."""
+def _parse_github_url(arg, kind):
+    """Parse github.com/<owner>/<repo>/<kind>/<N>[/...] into ('owner/repo', N), or None."""
     parsed = urllib.parse.urlparse(arg)
     if parsed.scheme not in ("http", "https") or parsed.netloc != "github.com":
         return None
     parts = parsed.path.strip("/").split("/")
-    if len(parts) < 4 or parts[2] != "pull" or not parts[3].isdigit():
+    if len(parts) < 4 or parts[2] != kind or not parts[3].isdigit():
         return None
     return (f"{parts[0]}/{parts[1]}", int(parts[3]))
+
+
+def parse_pr_url(arg):
+    """Parse a GitHub PR URL into ('owner/repo', number), or None if not one."""
+    return _parse_github_url(arg, "pull")
+
+
+def parse_stack_url(arg):
+    """Parse a GitHub stack URL into ('owner/repo', number), or None if not one."""
+    return _parse_github_url(arg, "stack")
+
+
+def stack_url(slug, number):
+    return f"https://github.com/{slug}/stack/{number}"
 
 
 @dataclass(frozen=True)
@@ -97,20 +115,34 @@ class ConfigError(Exception):
     """Raised when the config can't satisfy the request; triggers the editor."""
 
 
+def _repo_for_slug(slug, repos):
+    for repo in repos:
+        if repo.slug.lower() == slug.lower():
+            return repo
+    raise ConfigError(f"no configured repo matches {slug}")
+
+
 def resolve_target(arg, repos):
     """Return (Repo, pr_number) for the argument, or raise ConfigError."""
     parsed = parse_pr_url(arg)
     if parsed is not None:
         slug, pr = parsed
-        for repo in repos:
-            if repo.slug.lower() == slug.lower():
-                return repo, pr
-        raise ConfigError(f"no configured repo matches {slug}")
+        return _repo_for_slug(slug, repos), pr
     if arg.isdigit():
         if not repos:
             raise ConfigError("no repositories configured (need a default)")
         return repos[0], int(arg)
-    raise ConfigError(f"not a PR number or GitHub PR URL: {arg!r}")
+    raise ConfigError(f"not a PR number, GitHub PR URL or stack URL: {arg!r}")
+
+
+def resolve_stack(arg, repos):
+    """Return (Repo, stack_number) for a stack URL, None for any other argument;
+    raise ConfigError if no configured repo matches it."""
+    parsed = parse_stack_url(arg)
+    if parsed is None:
+        return None
+    slug, number = parsed
+    return _repo_for_slug(slug, repos), number
 
 
 def worktree_path(repo, pr):
@@ -141,11 +173,18 @@ PR_FIELDS = (
 )
 
 
-def run(*args, cwd=None, capture=False):
-    return subprocess.run(
-        args, cwd=cwd, check=True, text=True,
-        stdout=subprocess.PIPE if capture else None,
-    )
+def run(*args, cwd=None, capture=False, quiet=False):
+    """Run a command, raising on failure. `quiet` withholds its stderr unless it fails."""
+    try:
+        return subprocess.run(
+            args, cwd=cwd, check=True, text=True,
+            stdout=subprocess.PIPE if capture else None,
+            stderr=subprocess.PIPE if quiet else None,
+        )
+    except subprocess.CalledProcessError as exc:
+        if quiet:
+            sys.stderr.write(exc.stderr)
+        raise
 
 
 def prism_running():
@@ -253,6 +292,28 @@ def conflict_message(worktree, pr_arg):
         f"{e_hint('To leave it alone and create a second, timestamp-suffixed worktree')}:",
         f"    {e_cyan(f'prco --suffix {q}')}",
         "",
+    ])
+
+
+def fetch_stack_prs(slug, number):
+    """PR numbers of a stack, bottom (nearest the base) first."""
+    stack = json.loads(run("gh", "api", f"repos/{slug}/stacks/{number}", capture=True).stdout)
+    return [p["number"] for p in stack["pull_requests"]]
+
+
+def fetch_pr_stack(slug, pr):
+    """The PR's `stack` object ({number, position, size, ...}), or None."""
+    # quiet: gh prints an unsolicited `gh event listen` hint for PR endpoints.
+    out = run("gh", "api", f"repos/{slug}/pulls/{pr}", "--jq", ".stack",
+              capture=True, quiet=True).stdout
+    return json.loads(out) if out.strip() else None
+
+
+def stack_hint(slug, pr, stack):
+    position = f"{stack['position']} of {stack['size']} in stack #{stack['number']}"
+    return "\n".join([
+        dim(f"PR #{pr} is {position}. To check out the whole stack:"),
+        f"    prco {cyan(stack_url(slug, stack['number']))}",
     ])
 
 
@@ -375,7 +436,9 @@ def main():
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    ap.add_argument("pr", nargs="?", help="PR number (default repo) or GitHub PR URL")
+    ap.add_argument("pr", nargs="?",
+                    help="PR number (default repo), GitHub PR URL, or GitHub stack "
+                         "URL (checks out every PR in the stack)")
     ap.add_argument("-e", "--edit-config", action="store_true",
                     help="open the config file in $VISUAL/$EDITOR and exit")
     ap.add_argument("-b", "--branch", action="store_true",
@@ -428,33 +491,63 @@ def main():
         edit_config(cfg, exit_code=1)
 
     try:
-        repo, pr = resolve_target(args.pr, repos)
+        stack = resolve_stack(args.pr, repos)
+        if stack is None:
+            repo, pr = resolve_target(args.pr, repos)
     except ConfigError as exc:
         print(f"{e_err('error:')} {exc}; opening config", file=sys.stderr)
         edit_config(cfg, exit_code=1)
 
-    clone = repo.clone
-    slug = repo.slug
+    if stack is not None:
+        if launch:
+            ap.error("--launch starts one agent; it can't be used with a stack URL")
+        repo, number = stack
+        prs = fetch_stack_prs(repo.slug, number)
+    else:
+        prs = [pr]
 
+    # Plan every checkout before creating any, so a conflict on one PR of a
+    # stack leaves the others untouched.
+    worktrees = list_worktrees(repo.clone)
+    now = datetime.datetime.now()
+    plans = [plan_checkout(repo, pr, args, worktrees, now) for pr in prs]
+    for plan in plans:
+        checkout(repo, plan, args, agents)
+
+    if stack is None:
+        membership = fetch_pr_stack(repo.slug, pr)
+        if membership is not None:
+            print()
+            print(stack_hint(repo.slug, pr, membership))
+
+    if launch:
+        argv = [*shlex.split(launch), *agent_args, "@PR_REVIEW.txt"]
+        print()
+        print(dim(f"Launching: {shlex.join(argv)}"))
+        sys.stdout.flush()
+        os.chdir(plans[0].worktree)
+        os.execvp(argv[0], argv)
+
+
+@dataclass(frozen=True)
+class Plan:
+    pr: int
+    meta: dict
+    branch: str
+    worktree: Path
+
+
+def plan_checkout(repo, pr, args, worktrees, now):
+    """Fetch the PR's metadata and pick its worktree; exit if it can't be used."""
     meta = json.loads(run(
-        "gh", "pr", "view", str(pr), "-R", slug, "--json", PR_FIELDS, capture=True,
+        "gh", "pr", "view", str(pr), "-R", repo.slug, "--json", PR_FIELDS, capture=True,
     ).stdout)
 
     branch = f"pr-{pr}" if meta["isCrossRepository"] else meta["headRefName"]
     if args.suffix:
-        worktree = suffixed_worktree_path(repo, pr, datetime.datetime.now())
+        worktree = suffixed_worktree_path(repo, pr, now)
     else:
         worktree = worktree_path(repo, pr)
-    info_file = worktree / "PR_INFO.txt"
-    description_file = worktree / "PR_DESCRIPTION.md"
-    diff_file = worktree / f"PR_{pr}.diff"
-    comments_file = worktree / "PR_COMMENTS.json"
-    review_file = worktree / "PR_REVIEW.txt"
-    render_file = worktree / "PR_RENDER.py"
-    settings_file = worktree / ".claude" / "settings.local.json"
-    remove_script = worktree / "WORKTREE_REMOVE.sh"
-
-    worktrees = list_worktrees(clone)
 
     if args.update:
         if not worktree.exists():
@@ -474,6 +567,23 @@ def main():
                 f"{e_hint('hint: ')} drop --branch for a detached worktree, or free it with:",
                 f"       git -C {e_cyan(shlex.quote(str(holder)))} checkout --detach",
             ]))
+
+    return Plan(pr, meta, branch, worktree)
+
+
+def checkout(repo, plan, args, agents):
+    """Create or update the planned worktree, write the PR_* files, print a summary."""
+    clone = repo.clone
+    slug = repo.slug
+    pr, meta, branch, worktree = plan.pr, plan.meta, plan.branch, plan.worktree
+    info_file = worktree / "PR_INFO.txt"
+    description_file = worktree / "PR_DESCRIPTION.md"
+    diff_file = worktree / f"PR_{pr}.diff"
+    comments_file = worktree / "PR_COMMENTS.json"
+    review_file = worktree / "PR_REVIEW.txt"
+    render_file = worktree / "PR_RENDER.py"
+    settings_file = worktree / ".claude" / "settings.local.json"
+    remove_script = worktree / "WORKTREE_REMOVE.sh"
 
     if meta["state"] == "OPEN" and not meta["isCrossRepository"]:
         run("git", "fetch", "origin", branch, cwd=clone)
@@ -558,14 +668,6 @@ def main():
     print()
     for agent in agents:
         print(f"cd {cyan(str(worktree))} && {agent} \"@PR_REVIEW.txt\"")
-
-    if launch:
-        argv = [*shlex.split(launch), *agent_args, "@PR_REVIEW.txt"]
-        print()
-        print(dim(f"Launching: {shlex.join(argv)}"))
-        sys.stdout.flush()
-        os.chdir(worktree)
-        os.execvp(argv[0], argv)
 
 
 if __name__ == "__main__":

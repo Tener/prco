@@ -53,12 +53,16 @@ def checkout(monkeypatch, tmp_path):
         "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z",
     }
     real_run = prco.run
+    # `gh api` responses by path; tests add stacks here.
+    api = {"repos/upstream/project/pulls/7": ""}  # `--jq .stack`: not in a stack
 
     def run(*args, **kwargs):
         if args[:3] == ("gh", "pr", "view"):
             return SimpleNamespace(stdout=json.dumps(meta))
         if args[:3] == ("gh", "pr", "diff"):
             return SimpleNamespace(stdout="PR diff\n")
+        if args[:2] == ("gh", "api") and args[2] in api:
+            return SimpleNamespace(stdout=api[args[2]])
         if args[:2] == ("gh", "api"):
             return SimpleNamespace(stdout="[]")
         return real_run(*args, **kwargs)
@@ -82,7 +86,7 @@ def checkout(monkeypatch, tmp_path):
     monkeypatch.setattr(prco, "agent_commands", lambda: [])
     return SimpleNamespace(
         git=git, invoke=invoke, advance=advance, clone=clone, worktree=worktree,
-        meta=meta, head=head, base=base,
+        meta=meta, head=head, base=base, repo=repo, remote=remote, api=api,
     )
 
 
@@ -184,3 +188,56 @@ def test_args_after_double_dash_need_launch(checkout, monkeypatch, capsys):
         prco.main()
     assert "they need --launch" in capsys.readouterr().err
     assert not c.worktree.exists()
+
+
+STACK_URL = "https://github.com/upstream/project/stack/9"
+
+
+@pytest.fixture
+def stack(checkout, monkeypatch):
+    """Stack #9 holding PRs 7 and 8 (8 points at the same commit)."""
+    c = checkout
+    c.git(c.remote, "update-ref", "refs/pull/8/head", c.head)
+    c.api["repos/upstream/project/stacks/9"] = json.dumps(
+        {"pull_requests": [{"number": 7}, {"number": 8}]})
+    c.worktree8 = prco.worktree_path(c.repo, 8)
+
+    def invoke(*flags):
+        monkeypatch.setattr(sys, "argv", [prco.__file__, *flags, STACK_URL])
+        prco.main()
+    c.invoke_stack = invoke
+    return c
+
+
+def test_stack_checks_out_every_pr(stack):
+    c = stack
+    c.invoke_stack("--branch")
+    assert c.git(c.worktree, "rev-parse", "--abbrev-ref", "HEAD") == "pr-7"
+    assert c.git(c.worktree8, "rev-parse", "--abbrev-ref", "HEAD") == "pr-8"
+    assert (c.worktree8 / "PR_8.diff").is_file()
+
+
+def test_stack_conflict_creates_no_worktree(stack):
+    c = stack
+    c.worktree8.mkdir()
+    with pytest.raises(SystemExit, match="already exists"):
+        c.invoke_stack()
+    assert not c.worktree.exists()
+
+
+def test_stack_rejects_launch(stack, monkeypatch, capsys):
+    c = stack
+    monkeypatch.setattr(prco, "agent_commands", lambda: ["claude"])
+    with pytest.raises(SystemExit):
+        c.invoke_stack("--launch", "claude")
+    assert "can't be used with a stack URL" in capsys.readouterr().err
+    assert not c.worktree.exists()
+
+
+def test_pr_in_stack_prints_stack_url(checkout, capsys):
+    c = checkout
+    c.api["repos/upstream/project/pulls/7"] = '{"number": 9, "position": 1, "size": 2}'
+    c.invoke()
+    out = capsys.readouterr().out
+    assert "PR #7 is 1 of 2 in stack #9" in out
+    assert f"prco {STACK_URL}" in out

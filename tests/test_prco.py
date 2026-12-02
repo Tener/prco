@@ -114,6 +114,57 @@ def test_resolve_garbage_raises():
         prco.resolve_target("not-a-pr", _repos())
 
 
+def test_parse_stack_url():
+    assert prco.parse_stack_url("https://github.com/gravitational/rfd/stack/48") == ("gravitational/rfd", 48)
+    assert prco.parse_stack_url("https://github.com/gravitational/rfd/pull/48") is None
+    assert prco.parse_pr_url("https://github.com/gravitational/rfd/stack/48") is None
+
+
+def test_resolve_stack_matches_repo():
+    repo, number = prco.resolve_stack("https://github.com/Gravitational/RFD/stack/48", _repos())
+    assert repo.name == "rfd"
+    assert number == 48
+
+
+def test_resolve_stack_ignores_non_stack_arguments():
+    assert prco.resolve_stack("18", _repos()) is None
+    assert prco.resolve_stack("https://github.com/gravitational/rfd/pull/18", _repos()) is None
+
+
+def test_resolve_stack_no_match_raises():
+    import pytest
+    with pytest.raises(prco.ConfigError):
+        prco.resolve_stack("https://github.com/other/thing/stack/1", _repos())
+
+
+def _fake_run(monkeypatch, stdout):
+    calls = []
+
+    def fake(*args, **kw):
+        calls.append(args)
+        return prco.subprocess.CompletedProcess(args, 0, stdout=stdout)
+    monkeypatch.setattr(prco, "run", fake)
+    return calls
+
+
+def test_fetch_stack_prs_keeps_stack_order(monkeypatch):
+    calls = _fake_run(monkeypatch, '{"pull_requests": [{"number": 46}, {"number": 47}, {"number": 49}]}')
+    assert prco.fetch_stack_prs("o/r", 48) == [46, 47, 49]
+    assert calls == [("gh", "api", "repos/o/r/stacks/48")]
+
+
+def test_fetch_pr_stack_none_outside_a_stack(monkeypatch):
+    _fake_run(monkeypatch, "\n")
+    assert prco.fetch_pr_stack("o/r", 18) is None
+
+
+def test_stack_hint_names_position_and_url():
+    stack = {"number": 48, "position": 2, "size": 6}
+    hint = prco.stack_hint("o/r", 47, stack)
+    assert "PR #47 is 2 of 6 in stack #48" in hint
+    assert "prco https://github.com/o/r/stack/48" in hint
+
+
 def test_worktree_path():
     repo = prco.Repo.from_toml({"clone": "~/code/rfd", "url": "https://github.com/gravitational/rfd"})
     assert prco.worktree_path(repo, 18) == Path("~/code").expanduser() / "rfd-pr-18"
