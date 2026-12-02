@@ -146,3 +146,22 @@ def test_same_repository_checkout(checkout, state):
     new_head = c.advance()
     c.invoke("--update")
     assert c.git(c.worktree, "rev-parse", "HEAD") == new_head
+
+
+def test_launch_execs_matching_agent_in_worktree(checkout, monkeypatch):
+    c = checkout
+    monkeypatch.setattr(prco, "agent_commands", lambda: ["claude", "prism codex"])
+    calls = []
+    monkeypatch.setattr(prco.os, "execvp", lambda file, argv: calls.append((file, argv, Path.cwd())))
+    monkeypatch.chdir(c.clone)
+    c.invoke("--launch", " prism  codex ")
+    assert calls == [("prism", ["prism", "codex", "@PR_REVIEW.txt"], c.worktree.resolve())]
+
+
+def test_launch_rejects_unknown_agent_before_checkout(checkout, monkeypatch, capsys):
+    c = checkout
+    monkeypatch.setattr(prco, "agent_commands", lambda: ["claude", "codex"])
+    with pytest.raises(SystemExit):
+        c.invoke("--launch", "prism codex")
+    assert "choose one of: claude, codex" in capsys.readouterr().err
+    assert not c.worktree.exists()

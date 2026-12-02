@@ -14,7 +14,8 @@ the directory name, --update refreshes an existing worktree in place):
                        (no --force, so it aborts if anything else was changed)
 
 Fork PRs use the upstream repository's refs/pull/<N>/head;
---branch names their local branch pr-<N>.
+--branch names their local branch pr-<N>. --launch then starts one of the
+suggested agent commands in the worktree.
 """
 import argparse
 import datetime
@@ -386,6 +387,9 @@ def main():
     mode.add_argument("-s", "--suffix", action="store_true",
                       help="create <repo>-pr-<N>-<YYYYmmdd-HHMMSS> instead of "
                            "<repo>-pr-<N>, so an existing checkout is left alone")
+    ap.add_argument("-l", "--launch", metavar="AGENT",
+                    help="after checkout, run the review with AGENT, one of the "
+                         "suggested commands (e.g. \"claude\", \"prism codex\")")
     args = ap.parse_args()
 
     cfg = config_path()
@@ -395,6 +399,14 @@ def main():
 
     if args.pr is None:
         ap.error("a PR number or URL is required (or use --edit-config)")
+
+    agents = agent_commands()
+    launch = None
+    if args.launch is not None:
+        launch = " ".join(args.launch.split())
+        if launch not in agents:
+            ap.error(f"--launch {args.launch!r} is not an available agent command; "
+                     f"choose one of: {', '.join(agents)}")
 
     repos = load_config(cfg)
     if repos is None:
@@ -531,8 +543,16 @@ def main():
     print()
     print(dim("To start the review:"))
     print()
-    for agent in agent_commands():
+    for agent in agents:
         print(f"cd {cyan(str(worktree))} && {agent} \"@PR_REVIEW.txt\"")
+
+    if launch:
+        print()
+        print(dim(f"Launching: {launch} \"@PR_REVIEW.txt\""))
+        sys.stdout.flush()
+        os.chdir(worktree)
+        argv = [*shlex.split(launch), "@PR_REVIEW.txt"]
+        os.execvp(argv[0], argv)
 
 
 if __name__ == "__main__":
