@@ -20,14 +20,15 @@ installed for your agent.
 
 ## Skills
 
-The review prompt invokes three skills, vendored in `skills/`:
-`software-risk-assessment`, `tracing-invariants` and `argument-decomposition`.
+The review prompt invokes four skills, vendored in `skills/`:
+`software-risk-assessment`, `tracing-invariants`, `argument-decomposition`
+and `refining-technical-prose`.
 prco does not install them. This repo is also a Claude Code plugin
 marketplace; in Claude Code run:
 
     /plugin install prco --marketplace Tener/prco
 
-For other agents, put the three directories wherever the agent loads skills
+For other agents, put the four directories wherever the agent loads skills
 from. Without them the agent stops before reviewing and points here.
 
 ## Usage

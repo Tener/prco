@@ -15,7 +15,7 @@ Files placed alongside the source by `prco`:
                     compat claims. Claims to verify, not facts.
   PR_COMMENTS.json  Existing reviews, inline review comments, and
                     issue comments. DO NOT OPEN until step 6.
-  PR_RENDER.py      Stdlib HTML helpers for step 12's report.
+  PR_RENDER.py      Stdlib HTML helpers for step 13's report.
   WORKTREE_REMOVE.sh  Tool cleanup. Ignore.
 
 Parallel agents may be reviewing this PR from this same worktree.
@@ -51,8 +51,9 @@ terminal window you are running in, set it to
 If you do not, skip this silently; it is not a step.
 
 Then check that the skills this methodology invokes are available
-to you: /software-risk-assessment, /tracing-invariants and
-/argument-decomposition. If any is missing, stop before step 1:
+to you: /software-risk-assessment, /tracing-invariants,
+/argument-decomposition and /refining-technical-prose. If any is
+missing, stop before step 1:
 name the missing skills and tell the user they ship with prco
 and are installed by hand. If you are Claude Code, give the
 command
@@ -220,6 +221,26 @@ R3 - proto-critical-extension-required
        fix            the suggested fix: what to change.
      If the repro or the table already shows something, the
      root cause does not say it again in prose.
+
+     Prose rules, condensed from /refining-technical-prose:
+       - lead with the load-bearing claim; demote supporters;
+       - write from the vantage the part serves: impact from the
+         affected person's side, cause from the code's, fix from
+         the implementer's; not the order you discovered things;
+       - concrete over abstract: name the field, value, call or
+         mechanism, not "a different shape" or "not enough";
+       - name the gap, don't grade it: "X never checks Y", not
+         "X is insufficient";
+       - at most one hedge per claim;
+       - one sentence, one job; one bullet, one thrust;
+       - one name per concept across the whole report;
+       - no defense of choices nobody questioned;
+       - define a term before using it;
+       - no em-dashes as connectors; use a period or colon;
+       - no overclaim: drop consequences the evidence does not
+         establish;
+       - text in the wrong part moves to the part whose job it
+         is; a fact appears in one part only.
 
      Not in the report, ever:
        - who found it: agent or model names, other reports,
@@ -397,7 +418,24 @@ R3 - proto-critical-extension-required
          to reproduce you can build from the code at head?
          (no -> step 3)
 
- 12. Produce PR_REVIEW_REPORT.<suffix>.html in this worktree via
+ 12. Refine prose. Invoke /refining-technical-prose on the
+     report text, one unit at a time: each finding's summary,
+     impact, cause and fix, each precondition rationale, each
+     criterion's statement and verify, and the testing
+     priorities. Audit every unit against the step-7 prose
+     rules and refine the ones with weak spots. Apply edits
+     without waiting for the user; step 7 sets the voice. Keep
+     variants and rationale in your notes file; only the applied
+     text goes on to step 13.
+     Refinement changes wording and shape, never substance: IDs,
+     severities, likelihoods, criteria mappings, code and repros
+     stay as they are, and no edit adds anything step 7 bars from
+     the report.
+     Gap: a refined unit claims more than the evidence supports,
+     or shows the finding does not hold as stated -> back to
+     step 3 for that finding.
+
+ 13. Produce PR_REVIEW_REPORT.<suffix>.html in this worktree via
      the PR_RENDER.py helper (already in the worktree; stdlib
      only, no third-party packages). Write a generator script
      alongside it and run:
@@ -536,6 +574,6 @@ R3 - proto-critical-extension-required
      building a repro shows the finding does not hold as stated
      -> back to step 3.
 
- 13. Open the finished report in the browser:
+ 14. Open the finished report in the browser:
 
          open PR_REVIEW_REPORT.<suffix>.html
