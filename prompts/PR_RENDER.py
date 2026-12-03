@@ -70,6 +70,10 @@ Typical usage:
                     actual="login-required error on every request",
                 ),
                 "fix":         "<p>State the invariant ...</p>",   # suggested fix
+                # Optional. External sources the finding rests on: product
+                # docs, RFCs, specs. (title, url) pairs; title is plain text.
+                "references":  [("RFC 6749 §6: Refreshing an Access Token",
+                                 "https://www.rfc-editor.org/rfc/rfc6749#section-6")],
                 "snippets":    [snippet],
                 # Required. The acceptance criteria this finding violates,
                 # each with how it violates them (HTML, one clause).
@@ -97,7 +101,7 @@ screens) and a one-line summary, then a findings table and one card
 per finding ordered by severity (Blocker > High > Medium > Low > Nit);
 input order is preserved inside each severity. A card leads with the
 summary, impact, suggested fix, violated criteria and likelihood; the
-root cause and steps to reproduce fold under "Details" (folded for low
+root cause, steps to reproduce and references fold under "Details" (folded for low
 and nit), the preconditions table and the snippets fold below it.
 
 from_file snippets are captioned path:start-end and linked to the file
@@ -1491,6 +1495,22 @@ def _check_finding(f: dict, criteria: dict) -> None:
             f"finding {fid!r} ({sev}) has no preconditions table; it is mandatory "
             f"for severities {', '.join(_PRECONDITIONS_REQUIRED_FOR)}")
     _check_violates(f, criteria)
+    for ref in f.get("references") or ():
+        if (not isinstance(ref, (tuple, list)) or len(ref) != 2
+                or not str(ref[0]).strip() or not str(ref[1]).strip()):
+            raise ValueError(
+                f"finding {fid!r} has a malformed reference {ref!r}; "
+                f"each is a (title, url) pair")
+
+
+def _render_references(refs) -> str:
+    if not refs:
+        return ""
+    items = "".join(
+        f'<li><a href="{html.escape(str(url), quote=True)}">{html.escape(str(title))}</a></li>'
+        for title, url in refs)
+    return (f'<div class="section"><div class="section-label">References</div>'
+            f'<div class="prose"><ul>{items}</ul></div></div>')
 
 
 def _render_finding(f: dict, ctx: dict) -> str:
@@ -1530,7 +1550,7 @@ def _render_finding(f: dict, ctx: dict) -> str:
     details_html = (f'<details class="details"{is_open}><summary>Details</summary>'
                     f'<div class="section"><div class="section-label">Root cause</div>'
                     f'<div class="prose">{f["cause"]}</div></div>'
-                    f'{repro_html}</details>')
+                    f'{repro_html}{_render_references(f.get("references"))}</details>')
 
     return (
         f'<div class="finding {sev}" id="{html.escape(fid, quote=True)}">'

@@ -324,6 +324,28 @@ def test_finding_without_repro_omits_section():
     assert "Steps to reproduce" not in doc
 
 
+def test_finding_renders_references_after_repro():
+    url = "https://www.rfc-editor.org/rfc/rfc6749#section-6"
+    doc = _report(findings=[_finding(repro="<p>rp</p>",
+                                     references=[("RFC 6749 §6 <refresh>", url)])])
+    assert ">References<" in doc
+    assert f'<li><a href="{url}">RFC 6749 §6 &lt;refresh&gt;</a></li>' in doc
+    assert doc.index(">Steps to reproduce<") < doc.index(">References<") < doc.index('<details class="code">')
+
+
+def test_finding_without_references_omits_section():
+    doc = _report(findings=[_finding()])
+    assert ">References<" not in doc
+
+
+def test_malformed_reference_raises():
+    import pytest
+    for bad in (["https://example.com"], [("title",)], [("", "https://example.com")],
+                [("title", " ")]):
+        with pytest.raises(ValueError, match="malformed reference"):
+            _report(findings=[_finding(references=bad)])
+
+
 # ---------------------------------------------------------------------------
 # Impact and preconditions.
 # ---------------------------------------------------------------------------

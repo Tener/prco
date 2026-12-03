@@ -218,7 +218,9 @@ R3 - proto-critical-extension-required
        preconditions  what must be true for it to happen, and how
                       likely each is;
        repro          the steps to reproduce or observe it;
-       fix            the suggested fix: what to change.
+       fix            the suggested fix: what to change;
+       references     links to the external sources the finding
+                      rests on: official product docs, RFCs, specs.
      If the repro or the table already shows something, the
      root cause does not say it again in prose.
 
@@ -480,9 +482,20 @@ R3 - proto-critical-extension-required
      category (c) finding, else omitted), summary (a few words),
      impact (HTML, step 8), cause (HTML, the root cause),
      preconditions (step 9, see below), repro (HTML, the steps to
-     reproduce), fix (HTML, the suggested fix), snippets (list
-     of pre-rendered blocks from from_file / render_snippet), and
-     violates (step 10, see below).
+     reproduce), fix (HTML, the suggested fix), references (see
+     below), snippets (list of pre-rendered blocks from from_file
+     / render_snippet), and violates (step 10, see below).
+
+     references is a list of (title, url) pairs; title is plain
+     text, e.g. ("RFC 6749 §6: Refreshing an Access Token",
+     "https://www.rfc-editor.org/rfc/rfc6749#section-6"). Cite a
+     source whenever the finding turns on behaviour the PR's code
+     does not define: a third-party product, protocol, cloud API
+     or library. Link the most specific official page or section,
+     not a home page; never link a source you have not confirmed
+     says what the finding relies on. Omit the field when there
+     is nothing external to cite. Code in the worktree is cited
+     with file:line, not here.
 
      impact is required on every finding; the renderer refuses a
      finding without one. preconditions is required for blocker,

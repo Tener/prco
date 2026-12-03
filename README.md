@@ -82,7 +82,7 @@ default.
 `PR_REVIEW_REPORT.<model>.<ts>.html`: self-contained. A contents sidebar
 and a findings table open it; each finding card leads with its impact,
 suggested fix and the acceptance criteria it violates, with the evidence
-(root cause, steps to reproduce, preconditions, code) folded below.
+(root cause, steps to reproduce, references, preconditions, code) folded below.
 Medium and above also rate their preconditions' likelihood. An acceptance
 criteria section, linked both ways with the findings, and the testing
 priorities close the report. The filename suffix lets several agents
